@@ -1,5 +1,7 @@
 # SOLEIL injection twin: TL2 and storage ring together
 
+To start and use the SOLEIL twins: the [user guide](../soleil/README.md). This README has the details.
+
 The TL2 twin (`../soleil_tl2`) and the storage ring twin (`../soleil`) on one Tango
 database, with the beam handed from the line to the ring, as the BESSY II injection
 twin (`../bessyii_injection`).
@@ -108,7 +110,7 @@ lists are in the `accelerator_setup.json` of each twin (`name`: the magnet, `pc`
 | `simulator/injection/injection`: the hand over | see below |
 | `simulator/ringsimulator/ringsimulator`: ring | `orbit_x`, `orbit_y` [m], `beta_*`, `alpha_*`, `nu_*`, tunes `hor`, `vert`, chromaticity `xi_x`, `xi_y`, turn by turn `tbt_*`; command `Inject` (used by the shot) |
 | `simulator/tlsimulator/tlsimulator`: TL2 | the same along the line: `orbit_*` is its trajectory (the model); tunes and chromaticity NaN, no turn by turn: a line has none. `shot_x`, `shot_y`: the trajectory at the last shot, what its BPMs show; command `Fire` (used by the shot) |
-| magnets | `magnetic_strength`: quadrupoles K [1/m^2], steerers [rad in TL2] |
+| magnets | `magnetic_strength`: TL2 quadrupoles K [1/m^2], steerers [rad]; the ring's integrated (K1 L, kick angle [rad], ...: `../soleil/README.md`) |
 | BPMs | `XPosSA`, `YPosSA`: position [mm] (TL2: at the last shot); ring also `XPosDDC`, `YPosDDC`: turn after turn at the last shot [mm], `DDBufferSize`: turns |
 | supplies, `--view device` of the TL2 twin alone | `current_set`, `current_readback` |
 
@@ -159,8 +161,8 @@ again, then `injected` of `simulator/injection/injection` and `XPosDDC` of
   `geometry` back and `Inject` again after the settling time above. If TL2's optics fail, a
   shot injects nothing (its BPMs read NaN, the ring keeps the last shot's data). If the ring's own optics fail (no closed orbit): `Reset` or `Reinit` on its
   simulator.
-* **Units.** BPM attributes `XPos*` / `ZPos*` are mm, `orbit_*`, `line_exit`, `injected` m
-  and rad, `x`, `y` of a BPM device m. Z is vertical (SOLEIL's names).
+* **Units.** BPM attributes `XPos*` / `YPos*` are mm, `orbit_*`, `line_exit`, `injected` m
+  and rad, `x`, `y` of a BPM device m. Y is vertical (SOLEIL II's names).
 * **Ports.** One database per set of twins, `--tango-host`; the physics engines' ports
   (`--ring-port`, `--tl-port`) differ per run on one machine.
 * **Twins alone on one database.** Ring and TL2 alone register the same simulator

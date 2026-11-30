@@ -1,5 +1,7 @@
 # SOLEIL TL2 transfer line twin (Tango)
 
+To start and use the SOLEIL twins: the [user guide](../soleil/README.md).
+
 Set up as the SOLEIL ring twin (`../soleil`): the same files, its command line and
 environment variables. With the ring, the beam handed over: `../soleil_injection`, whose
 README also has how to run, what moves what, what to take care of.

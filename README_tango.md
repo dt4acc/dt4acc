@@ -3,6 +3,9 @@
 A TANGO-based digital twin of the SOLEIL II storage ring, built on top of pyAT
 and the `dt4acc_lib` accelerator model library.
 
+To start and use the SOLEIL twins: the [SOLEIL II user guide](src/dt4acc/custom_facility/soleil/README.md).
+This file has the details of the Tango layer.
+
 The transfer line TL2 alone (`src/dt4acc/custom_facility/soleil_tl2/README.md`) and TL2 with the
 ring, the beam handed over (`src/dt4acc/custom_facility/soleil_injection/README.md`: how to run,
 containers, what moves what, what to take care of) are set up the same way.
