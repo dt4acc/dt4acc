@@ -22,7 +22,6 @@ data into TwissOrbitDevice / BPMManagerDevice / TuneDevice via DeviceProxy.
 """
 
 import asyncio
-import threading
 from typing import Sequence
 
 from dt4acc.core.interfaces.controller_interface import ControllerInterface
@@ -159,8 +158,10 @@ class TangoController(ControllerInterface):
         logger.warning("TangoController.reset: done — recalculation queued")
 
     def _recalculate_in_background(self, what: str) -> None:
-        """Queue a fresh full calculation, then refresh the magnet devices from the
-        lattice, without waiting for either.
+        """Queue a fresh full calculation without waiting for it, then refresh the
+        magnet devices from the lattice (here, as before: the lattice is already
+        reloaded or kept, and a refresh left to the background could overwrite a
+        magnet written in the meantime).
 
         Reset / Reinit run in the simulator device's Tango thread, which holds the
         device's serialization monitor. The calculation's results are pushed to
@@ -174,18 +175,14 @@ class TangoController(ControllerInterface):
             self.delegate.reread_default_readings(), get_shared_event_loop()
         )
 
-        def refresh(done):
+        def log_failure(done):
             try:
                 done.result()
             except Exception as exc:
                 logger.warning("TangoController.%s: recalculation failed: %s", what, exc)
-            # the magnet devices may live in this server process too: never from
-            # the Tango thread of the command
-            threading.Thread(
-                target=self._refresh_all_magnet_devices, daemon=True, name=f"refresh-after-{what}"
-            ).start()
 
-        future.add_done_callback(refresh)
+        future.add_done_callback(log_failure)
+        self._refresh_all_magnet_devices()
 
     def _refresh_all_magnet_devices(self) -> None:
         """
