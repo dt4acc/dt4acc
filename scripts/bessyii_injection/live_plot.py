@@ -1,7 +1,7 @@
 """Live plot of a running BESSY II injection twin
 
-Redraws whenever the hand over is recomputed (``INJ:count`` changes), i.e.
-after any change of a transfer line or ring supply or of the ``INJ:`` settings:
+Redraws after every shot (``INJ:trigger``; ``INJ:count`` changes). A change of
+a supply or of the ``INJ:`` settings shows at the next shot:
 
 1. transfer line: trajectory along the line (x, y), its monitors marked
 2. ring, horizontal: the injected beam at the ring BPMs, turn after turn
@@ -16,6 +16,7 @@ The EPICS environment (EPICS_PVA_ADDR_LIST, ...) must reach the twin. Nothing
 is written to a PV.
 """
 import argparse
+import getpass
 import os
 import threading
 
@@ -25,7 +26,8 @@ from p4p.client.thread import Context
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--prefix", default=os.environ.get("DT4ACC_PREFIX", ""))
+    p.add_argument("--prefix", default=os.environ.get("DT4ACC_PREFIX", getpass.getuser()),
+                   help="PV prefix of the twin, as the twin: DT4ACC_PREFIX, else the user name")
     p.add_argument("--save", default=None, help="write the figure to this file on each update instead of a window")
     p.add_argument("--updates", type=int, default=0, help="stop after this many updates (0: never)")
     return p.parse_args()
@@ -93,14 +95,16 @@ def draw(fig, axes, snap):
     ax_tl.set(title="transfer line: trajectory", xlabel="s [m]", ylabel="[mm]")
     ax_tl.legend(loc="upper left")
 
-    nt, nb, c = snap["n_turns"], snap["n_bpm"], snap["circumference"]
-    s_turns = np.concatenate([snap["bpm_s"] + k * c for k in range(nt)])
+    nb, c = snap["n_bpm"], snap["circumference"]
+    # turns of the last shot (0 before the first one); n_turns is the next shot's
+    nt = len(snap["tbt_x"]) // nb
+    s_turns = np.concatenate([snap["bpm_s"] + k * c for k in range(nt)]) if nt else np.array([])
     ring = snap["ring"]
     m = min(len(ring["s"]), len(ring["x"]))
     for ax, plane, label in ((ax_x, "tbt_x", "x"), (ax_y, "tbt_y", "y")):
         values = snap[plane][: nt * nb] * 1e3
         ax.plot(s_turns, values, ".-", ms=3, lw=0.8, label=f"injected beam, {nt} turn(s)")
-        for k in range(nt):
+        for k in range(max(nt, 1)):
             ax.plot(ring["s"][:m] + k * c, ring[label][:m] * 1e3, "k--", lw=0.6,
                     label="closed orbit" if k == 0 else None)
         for k in range(1, nt):
