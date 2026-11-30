@@ -1,3 +1,10 @@
+"""SOLEIL II device list (accelerator_setup.json) from SOLEIL's database YAML.
+
+    python -m dt4acc.custom_facility.soleil.yml2json_soleil [INPUT_YAML [OUTPUT_JSON]]
+
+Defaults: INPUT_YAML below, accelerator_setup.json, in the current folder.
+Magnets marked Controllable: false (e.g. permanent magnets) get no device.
+"""
 import sys
 
 import yaml
@@ -12,8 +19,8 @@ INPUT_YAML = "SOLEIL_II_V3635_STAB_SYM1_SB3_MULT7_4SX60_V001.yaml"
 OUTPUT_JSON = "accelerator_setup.json"
 
 
-def main():
-    with open(INPUT_YAML, "r") as f:
+def main(input_yaml: str = INPUT_YAML, output_json: str = OUTPUT_JSON):
+    with open(input_yaml, "r") as f:
         db = yaml.safe_load(f)
 
     output = []
@@ -149,11 +156,11 @@ def main():
                     continue
                 output.append(corr_obj)
 
-    with open(OUTPUT_JSON, "w") as f:
+    with open(output_json, "w") as f:
         json.dump(output, f, indent=2)
 
-    print(f"Generated {len(output)} magnet entries in {OUTPUT_JSON}")
+    print(f"Generated {len(output)} magnet entries in {output_json}")
 
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:3])
