@@ -63,6 +63,11 @@ def main():
             "pc": pc_name,
             "k": 1.0
         }
+        # Controllable: false in SOLEIL's database (e.g. the permanent magnet
+        # quadrupoles and dipoles): no device, no power converter
+        # (config.data.querries), the magnet stays in the lattice
+        if lattice.get("Controllable") is False:
+            base_obj["controllable"] = False
         output.append(base_obj)
 
         # --- Extra steerers for Sextupoles with TANGO_2ND/3RD ---
