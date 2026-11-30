@@ -22,6 +22,7 @@ data into TwissOrbitDevice / BPMManagerDevice / TuneDevice via DeviceProxy.
 """
 
 import asyncio
+import threading
 from typing import Sequence
 
 from dt4acc.core.interfaces.controller_interface import ControllerInterface
@@ -113,20 +114,10 @@ class TangoController(ControllerInterface):
             raise RuntimeError("TangoController: no sync_reinit callable registered")
         logger.warning("TangoController.reinit: reinitialising backend to nominal state...")
 
-        shared_loop = get_shared_event_loop()
-
         # Reload lattice + clear error state
         self._sync_reinit()
 
-        # Queue fresh full calculation
-        asyncio.run_coroutine_threadsafe(
-            self.delegate.reread_default_readings(),
-            shared_loop
-        ).result(timeout=10)
-
-        # Refresh all MagnetDevice local attributes from the reloaded lattice
-        self._refresh_all_magnet_devices()
-
+        self._recalculate_in_background("reinit")
         logger.warning("TangoController.reinit: done — recalculation queued")
 
     def acknowledge(self) -> None:
@@ -161,21 +152,40 @@ class TangoController(ControllerInterface):
             raise RuntimeError("TangoController: no sync_reset callable registered")
         logger.warning("TangoController.reset: clearing backend state...")
 
-        shared_loop = get_shared_event_loop()
-
         # Clear error state
         self._sync_reset()
 
-        # Queue fresh full calculation
-        asyncio.run_coroutine_threadsafe(
-            self.delegate.reread_default_readings(),
-            shared_loop
-        ).result(timeout=10)
-
-        # Refresh all MagnetDevice local attributes from the reloaded lattice
-        self._refresh_all_magnet_devices()
-
+        self._recalculate_in_background("reset")
         logger.warning("TangoController.reset: done — recalculation queued")
+
+    def _recalculate_in_background(self, what: str) -> None:
+        """Queue a fresh full calculation, then refresh the magnet devices from the
+        lattice, without waiting for either.
+
+        Reset / Reinit run in the simulator device's Tango thread, which holds the
+        device's serialization monitor. The calculation's results are pushed to
+        that same device by DeviceProxy (``push_orbit_x``, ...): waiting for them
+        here deadlocks until the timeouts, and the heartbeat's ``Recalculate``
+        calls pile up behind it, so the device answers no more (seen on the
+        SOLEIL TL2 simulator after an optics failure). The results arrive once
+        the command has returned.
+        """
+        future = asyncio.run_coroutine_threadsafe(
+            self.delegate.reread_default_readings(), get_shared_event_loop()
+        )
+
+        def refresh(done):
+            try:
+                done.result()
+            except Exception as exc:
+                logger.warning("TangoController.%s: recalculation failed: %s", what, exc)
+            # the magnet devices may live in this server process too: never from
+            # the Tango thread of the command
+            threading.Thread(
+                target=self._refresh_all_magnet_devices, daemon=True, name=f"refresh-after-{what}"
+            ).start()
+
+        future.add_done_callback(refresh)
 
     def _refresh_all_magnet_devices(self) -> None:
         """
