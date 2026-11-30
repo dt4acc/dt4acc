@@ -4,15 +4,19 @@ The settings are attributes of the ring simulator device (it inherits
 :class:`BpmNoiseSettings`), as the twin's other settings for all BPMs
 (``tbt_n_turns``):
 
-* ``bpm_noise_sa_enable``, ``bpm_noise_sa_sigma`` [mm]: slow acquisition
-  (the BPM devices' ``XPosSA`` / ``ZPosSA``)
+* ``bpm_noise_sa_enable``, ``bpm_noise_sa_sigma`` [mm]: slow (and fast)
+  acquisition (the BPM devices' ``XPosSA`` / ``YPosSA``, ``XPosFA`` / ``YPosFA``)
 * ``bpm_noise_tbt_enable``, ``bpm_noise_tbt_sigma`` [mm]: turn by turn
-  (``XPosDD`` / ``ZPosDD``)
+  (``XPosDDC`` / ``YPosDDC``, ``XPosTDP`` / ``YPosTDP``)
 
 Off by default. Each write pushes a change event; every BPM device subscribes
 to them and adds its own sample (:mod:`dt4acc.core.bl.noise`) when it gets a
-new orbit or turn by turn result. The model (``orbit_x`` / ``orbit_y``, the
-BPM devices' ``x`` / ``y`` in m) stays the model's.
+new orbit or turn by turn result, and to its latest readings at once when a
+setting changes. The model (``orbit_x`` / ``orbit_y``, the BPM devices' ``x``
+/ ``y`` in m) stays the model's.
+
+The noise itself works in SI units (m); the sigma attributes show it in mm,
+as the BPM devices' positions (as the EPICS twins' ``noise:bpm:*:sigma``).
 """
 from typing import Sequence
 
@@ -20,6 +24,7 @@ from tango import AttrWriteType, DevDouble
 from tango.server import Device, attribute
 
 from dt4acc.core.bl.noise import BpmNoise
+from dt4acc.custom_tango.ioc.turn_by_turn import M2MM
 
 #: attribute name: (kind, setting)
 NOISE_ATTRIBUTES = {
@@ -28,13 +33,23 @@ NOISE_ATTRIBUTES = {
 
 
 def apply_setting(noise: BpmNoise, attr_name: str, value) -> None:
-    """set ``noise`` from one of :data:`NOISE_ATTRIBUTES`; ValueError for a sigma not finite and >= 0"""
+    """set ``noise`` from one of :data:`NOISE_ATTRIBUTES` (a sigma in mm); ValueError for a
+    sigma not finite and >= 0"""
     kind, setting = NOISE_ATTRIBUTES[attr_name]
     target = getattr(noise, kind)
     if setting == "enable":
         target.enabled = bool(value)
     else:
-        target.set_sigma(value)
+        target.set_sigma(float(value) / M2MM)
+
+
+def attribute_value(noise: BpmNoise, attr_name: str):
+    """the value of one of :data:`NOISE_ATTRIBUTES`: a sigma in mm (0 when not specified)"""
+    kind, setting = NOISE_ATTRIBUTES[attr_name]
+    target = getattr(noise, kind)
+    if setting == "enable":
+        return target.enabled
+    return (target.sigma or 0.0) * M2MM
 
 
 class BpmNoiseSettings(Device):
@@ -49,12 +64,10 @@ class BpmNoiseSettings(Device):
 
     def _write_noise(self, attr_name: str, value) -> None:
         apply_setting(self._bpm_noise(), attr_name, value)
-        kind, setting = NOISE_ATTRIBUTES[attr_name]
-        target = getattr(self._bpm_noise(), kind)
-        self.push_change_event(attr_name, target.enabled if setting == "enable" else target.sigma)
+        self.push_change_event(attr_name, attribute_value(self._bpm_noise(), attr_name))
 
     @attribute(dtype=bool, access=AttrWriteType.READ_WRITE, label="BPM noise: slow acquisition",
-               description="noise on the BPMs' XPosSA / ZPosSA: on / off (default)")
+               description="noise on the BPMs' XPosSA / YPosSA (and FA): on / off (default)")
     def bpm_noise_sa_enable(self):
         return self._bpm_noise().sa.enabled
 
@@ -65,14 +78,14 @@ class BpmNoiseSettings(Device):
     @attribute(dtype=DevDouble, access=AttrWriteType.READ_WRITE, unit="mm", min_value=0.0,
                label="BPM noise: slow acquisition sigma", description="its standard deviation, Gaussian")
     def bpm_noise_sa_sigma(self):
-        return self._bpm_noise().sa.sigma
+        return attribute_value(self._bpm_noise(), "bpm_noise_sa_sigma")
 
     @bpm_noise_sa_sigma.write
     def bpm_noise_sa_sigma(self, value):
         self._write_noise("bpm_noise_sa_sigma", value)
 
     @attribute(dtype=bool, access=AttrWriteType.READ_WRITE, label="BPM noise: turn by turn",
-               description="noise on the BPMs' XPosDD / ZPosDD: on / off (default)")
+               description="noise on the BPMs' XPosDDC / YPosDDC (and TDP): on / off (default)")
     def bpm_noise_tbt_enable(self):
         return self._bpm_noise().tbt.enabled
 
@@ -83,11 +96,11 @@ class BpmNoiseSettings(Device):
     @attribute(dtype=DevDouble, access=AttrWriteType.READ_WRITE, unit="mm", min_value=0.0,
                label="BPM noise: turn by turn sigma", description="its standard deviation, Gaussian")
     def bpm_noise_tbt_sigma(self):
-        return self._bpm_noise().tbt.sigma
+        return attribute_value(self._bpm_noise(), "bpm_noise_tbt_sigma")
 
     @bpm_noise_tbt_sigma.write
     def bpm_noise_tbt_sigma(self, value):
         self._write_noise("bpm_noise_tbt_sigma", value)
 
 
-__all__: Sequence[str] = ["BpmNoiseSettings", "NOISE_ATTRIBUTES", "apply_setting"]
+__all__: Sequence[str] = ["BpmNoiseSettings", "NOISE_ATTRIBUTES", "apply_setting", "attribute_value"]

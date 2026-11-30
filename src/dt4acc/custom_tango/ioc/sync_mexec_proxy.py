@@ -184,7 +184,7 @@ class SyncMexecProxy:
         return asyncio.run_coroutine_threadsafe(_update(), self.service_loop).result(timeout=TBT_TIMEOUT_S)
 
     def sync_tbt_at(self, bpm_id: str) -> list:
-        """the latest turn by turn data at one BPM: x then y, turn after turn [m]"""
+        """the latest turn by turn data at one BPM, turn after turn: x [m], y [m], the particles there"""
         return self._turn_by_turn().at(bpm_id)
 
     def sync_get_state(self) -> CalculationStates:

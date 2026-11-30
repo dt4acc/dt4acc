@@ -13,12 +13,13 @@ at the ring's BPMs. Here it is spread over the twin's processes:
   settings and the summary, attributes ``tbt_offset`` (``x, px, y, py,
   delta, ct``, as ``COORDINATES``), ``tbt_n_turns``, ``tbt_start``,
   ``tbt_survived``, ``tbt_bpm_ids``, ``tbt_count``; command
-  ``TurnByTurnAt(<bpm lattice id>)``
+  ``TurnByTurnAt(<bpm lattice id>)``: x, y and the particles there, turn after turn
 * BPM devices: one BPM, as the Libera Brilliance Plus electronics' Tango
-  devices at SOLEIL (names as SOLEIL's MML reads them): ``XPosDD`` /
-  ``ZPosDD`` turn by turn, ``XPosSA`` / ``ZPosSA`` slow acquisition (the
-  closed orbit), all in mm; ``DDBufferSize``: the turns (shared by all BPMs
-  of the twin: they see the same beam)
+  devices of SOLEIL II: ``XPosDDC`` / ``YPosDDC`` (and ``XPosTDP`` /
+  ``YPosTDP``, the same) turn by turn, ``XPosSA`` / ``YPosSA`` (and FA) slow
+  acquisition (the closed orbit), all in mm; ``SumDDC`` / ``SumTDP``: the
+  particles still there; ``DDBufferSize``: the turns (shared by all BPMs of
+  the twin: they see the same beam)
 
 Todo: revisit the conversion of the BPM data (m -> mm by a fixed factor,
       ``M2MM``, as the EPICS twins' ``bpm_pvs.M2MM``): use translation
@@ -105,12 +106,14 @@ class TurnByTurnService:
         )
 
     def at(self, bpm_id: str) -> List[float]:
-        """the latest result at one BPM: x then y, turn after turn [m]; empty before the first result"""
+        """the latest result at one BPM, turn after turn: x [m], then y [m], then the
+        particles still there (the sum signal); empty before the first result"""
         r = self._result
         if r is None:
             return []
         x, y = r.at(bpm_id)
-        return list(np.concatenate([x, y]))
+        survived = r.survived[:, r.monitors.index(bpm_id)]
+        return list(np.concatenate([x, y, survived]))
 
 
 class TurnByTurnFollower:

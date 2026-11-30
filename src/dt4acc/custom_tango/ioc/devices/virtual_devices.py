@@ -333,7 +333,8 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
         return self._tbt.count
 
     @command(dtype_in=str, dtype_out=(float,),
-             doc_in="BPM lattice id", doc_out="x then y [m], turn after turn, of the latest result")
+             doc_in="BPM lattice id",
+             doc_out="the latest result, turn after turn: x [m], then y [m], then the particles there (sum)")
     def TurnByTurnAt(self, bpm_id):
         try:
             return np.asarray(self._tbt.at(bpm_id), dtype=np.float64)
