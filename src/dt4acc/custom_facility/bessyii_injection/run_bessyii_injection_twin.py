@@ -40,6 +40,7 @@ from softioc import builder, softioc
 
 from dt4acc.config.data.querries import configure_data_file
 from dt4acc.core.bl.controller import Controller, read_and_dispatch
+from dt4acc.core.bl import random_numbers
 from dt4acc.core.bl.noise import BpmNoise
 from dt4acc.core.bl.translating_command_execution_engine import TranslatingCommandExecutionEngine
 from dt4acc.custom_epics.ioc.controller import dispatcher
@@ -48,7 +49,7 @@ from dt4acc.custom_epics.ioc.orbit_pva import OrbitTwinServer
 from dt4acc.custom_epics.ioc.view import View
 from dt4acc.custom_facility.bessyii.liasion_translator_setup import load_managers
 from dt4acc.custom_facility.bessyii.provide_lattice import provide_backend_encapsulating_lattice
-from dt4acc.custom_facility.bessyii.run_bessyii_twin import initialise_pvs as ring_pvs
+from dt4acc.custom_facility.bessyii.run_bessyii_twin import initialise_pvs as ring_pvs, initialise_pinhole_pvs
 from dt4acc.custom_facility.bessyii_injection.handover import InjectionHandover
 from dt4acc.custom_facility.bessyii_injection.pvs import InjectionPVs
 from dt4acc.custom_epics.ioc.pv_setup import initialize_power_converter_pvs
@@ -66,6 +67,7 @@ from dt4acc.custom_facility.bessytl.view import (
     TransferLineView,
     initialize_model_pvs,
     initialize_monitor_pvs,
+    initialize_screen_mode_pvs,
     model_device,
 )
 from dt4acc_lib.bl.command_rewritter import CommandRewriter
@@ -133,14 +135,16 @@ def assemble(prefix: str, *, orbit_servers: bool = True) -> InjectionTwin:
     line_monitors = monitor_names(line)
     # the line carries beam only during a shot (InjectionPVs, INJ:trigger)
     line_view = TransferLineView(
-        monitors=line_monitors, single_pass=True, bpm_noise=noise.sa,
+        monitors=line_monitors, single_pass=True, bpm_noise=noise.sa, elements=[e.FamName for e in line],
         orbit_server=orbit_server(model_device(prefix), monitor_prefixes=ORBIT_MONITOR_PREFIXES),
     )
     tl = Controller(name="transfer-line", mexec=engine(line_backend, line_lm, line_ts), view=line_view,
                     default_delayed_reads=DELAYED)
 
     # hand over
-    handover = InjectionHandover(line=line_backend, ring=ring_backend, monitors=ring_bpms)
+    # a line screen that stops the beam: nothing is injected
+    handover = InjectionHandover(line=line_backend, ring=ring_backend, monitors=ring_bpms,
+                                 line_blocked=line_view.beam_stopped)
     return InjectionTwin(ring_backend=ring_backend, ring=ring, ring_view=ring_view, line=line,
                          line_backend=line_backend, line_monitors=line_monitors, tl=tl, line_view=line_view,
                          handover=handover, noise=noise)
@@ -176,13 +180,20 @@ async def initialise_pvs(builder, prefix: str, twin: InjectionTwin) -> Injection
     # machine names: ring, hand over, transfer line devices
     builder.SetDeviceName(prefix)
     twin.ring_view.update_process_variables(await ring_pvs(builder=builder, controller=twin.ring, bpms=twin.handover.monitors))
+    initialise_pinhole_pvs(builder, twin.ring_view, twin.ring_backend)
     injection = InjectionPVs(twin.handover, builder=builder, before_shot=line_shot(twin), noise=twin.noise.tbt)
-    initialize_bpm_noise_pvs(twin.noise, builder=builder)
+    # one set for ring and line; turn by turn: acts at the next shot
+    def republish_sa():
+        twin.ring_view.republish_monitors()
+        twin.line_view.republish_monitors()
+
+    initialize_bpm_noise_pvs(twin.noise, builder=builder, on_change={"sa": republish_sa})
     # the line's supplies and magnets come from its own device database
     configure_data_file(resources.files("dt4acc").joinpath(*ACCELERATOR_SETUP))
     twin.line_view.update_process_variables({
         **await initialize_power_converter_pvs(builder, controller=twin.tl),
         **initialize_monitor_pvs(twin.line_monitors, builder=builder),
+        **initialize_screen_mode_pvs(twin.line_view, builder=builder),
     })
     # model PVs of the transfer line, under TL as in the transfer line twin
     # (the ring serves beam:*, ORBITCC:*)
@@ -195,6 +206,8 @@ async def initialise_pvs(builder, prefix: str, twin: InjectionTwin) -> Injection
 
 async def main():
     prefix = os.environ.get("DT4ACC_PREFIX", getpass.getuser())
+    # the twin's random numbers, made now: a bad DT4ACC_SEED stops the twin here
+    random_numbers.generator()
     twin = assemble(prefix)
     for view in (twin.ring_view, twin.line_view):
         view.orbit_server.start()
