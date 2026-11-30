@@ -189,6 +189,10 @@ class TangoController(ControllerInterface):
         Refresh local device attributes from the current backend lattice.
         Bulk-refreshes this process cache, then asks exported devices that
         support RefreshFromCache to resynchronise their own process-local state.
+
+        Only this twin's devices (its device list, ``config.data.querries``):
+        twins sharing a Tango database (the SOLEIL injection twin: TL2 and the
+        ring) refresh their own, not each other's (the ring's take about 100 s).
         """
         try:
             from dt4acc.custom_tango.ioc.single_server import (
@@ -198,6 +202,9 @@ class TangoController(ControllerInterface):
             refresh_cache_from_lattice(sync_proxy, _my_magnet_uuids, _uuid_to_prop)
 
             from tango import Database, DeviceProxy
+            from dt4acc.config.data.querries import get_controlled_elements
+            own = {name.lower() for m in get_controlled_elements()
+                   for name in (m.get("name"), m.get("pc")) if name}
             db = Database()
             refreshable_classes = (
                 "MultipoleDevice",
@@ -211,6 +218,8 @@ class TangoController(ControllerInterface):
             for class_name in refreshable_classes:
                 dev_list = db.get_device_exported_for_class(class_name)
                 for dev_name in dev_list.value_string:
+                    if str(dev_name).lower() not in own:
+                        continue
                     try:
                         dp = DeviceProxy(str(dev_name))
                         dp.set_timeout_millis(5000)
