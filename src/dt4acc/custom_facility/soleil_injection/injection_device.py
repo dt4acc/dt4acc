@@ -11,7 +11,7 @@ the role of the BESSY II injection twin's ``INJ:`` PVs
 
 As at the machine, the injection is fired on demand: a shot passes TL2 (its BPMs show
 the trajectory: TL2 simulator's ``Fire``, single pass), leaves it and is tracked in
-the ring (ring simulator's ``Inject``: its BPMs' ``XPosDD`` / ``ZPosDD``). Changes of
+the ring (ring simulator's ``Inject``: its BPMs' ``XPosDDC`` / ``YPosDDC``). Changes of
 TL2, the ring, ``geometry`` or ``n_turns`` act at the next shot; TL2's model
 (``orbit_*``, optics) and the ring's closed orbit (``XPosSA``) follow every change.
 """

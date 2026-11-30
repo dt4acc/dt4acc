@@ -23,11 +23,11 @@ twin (`../bessyii_injection`).
   2. leaves TL2, plus the geometry: `line_exit`, `injected`,
   3. is tracked in the ring (`Inject` of the ring's simulator, `DT4ACC_TBT_ON_DEMAND`):
      start = `injected`, against the closed orbit as it is now; the ring's BPMs'
-     `XPosDD` / `ZPosDD` show it.
+     `XPosDDC` / `YPosDDC` show it.
 
   Until the next shot they keep it. What follows every change, as before: TL2's model
   (`orbit_*`, optics of its simulator) and the ring's stored beam (closed orbit, its
-  BPMs' `XPosSA` / `ZPosSA`, optics). Nothing is injected at start up (`count` 0). The
+  BPMs' `XPosSA` / `YPosSA`, optics). Nothing is injected at start up (`count` 0). The
   twins on their own do not get these settings and behave as before. As in BESSY II,
   kickers and septa do not act on the beam yet (#77).
 
@@ -79,13 +79,13 @@ The twin injects only when told to, as the machine does on an injection trigger:
   the shot, not meant to be called by hand.
 * **When:** after every change you want to see on the BPMs, once it has settled (TL2: 1 to
   2 s, the ring: about 20 s, see "What moves what"). Nothing is injected at start up: until
-  the first `Inject`, TL2's BPMs read 0 and the ring's `XPosDD` / `ZPosDD` are empty.
-* **What it updates:** TL2's BPMs (`XPosSA` / `ZPosSA`), the ring's BPMs' turn by turn data
-  (`XPosDD` / `ZPosDD`), and `line_exit`, `injected`, `survived`, `count`. They keep these
+  the first `Inject`, TL2's BPMs read 0 and the ring's `XPosDDC` / `YPosDDC` are empty.
+* **What it updates:** TL2's BPMs (`XPosSA` / `YPosSA`), the ring's BPMs' turn by turn data
+  (`XPosDDC` / `YPosDDC`), and `line_exit`, `injected`, `survived`, `count`. They keep these
   values until the next `Inject`.
 * **What does not wait for it:** TL2's trajectory and optics (`orbit_*`, `beta_*`, ... of
   `simulator/tlsimulator/tlsimulator`) and the ring's stored beam (closed orbit `orbit_*`,
-  its BPMs' `XPosSA` / `ZPosSA`, tunes): they follow every change, as before.
+  its BPMs' `XPosSA` / `YPosSA`, tunes): they follow every change, as before.
 * **Settings** `geometry` and `n_turns` of `simulator/injection/injection` are used by the
   next `Inject`; writing them injects nothing.
 
@@ -109,7 +109,7 @@ lists are in the `accelerator_setup.json` of each twin (`name`: the magnet, `pc`
 | `simulator/ringsimulator/ringsimulator`: ring | `orbit_x`, `orbit_y` [m], `beta_*`, `alpha_*`, `nu_*`, tunes `hor`, `vert`, chromaticity `xi_x`, `xi_y`, turn by turn `tbt_*`; command `Inject` (used by the shot) |
 | `simulator/tlsimulator/tlsimulator`: TL2 | the same along the line: `orbit_*` is its trajectory (the model); tunes and chromaticity NaN, no turn by turn: a line has none. `shot_x`, `shot_y`: the trajectory at the last shot, what its BPMs show; command `Fire` (used by the shot) |
 | magnets | `magnetic_strength`: quadrupoles K [1/m^2], steerers [rad in TL2] |
-| BPMs | `XPosSA`, `ZPosSA`: position [mm] (TL2: at the last shot); ring also `XPosDD`, `ZPosDD`: turn after turn at the last shot [mm], `DDBufferSize`: turns |
+| BPMs | `XPosSA`, `YPosSA`: position [mm] (TL2: at the last shot); ring also `XPosDDC`, `YPosDDC`: turn after turn at the last shot [mm], `DDBufferSize`: turns |
 | supplies, `--view device` of the TL2 twin alone | `current_set`, `current_readback` |
 
 `simulator/injection/injection`:
@@ -133,18 +133,18 @@ they are when fired; the ring's closed orbit needs its settling time first).
 
 | write | moves at once | moves at the next shot | stays |
 |---|---|---|---|
-| TL2 steerer, e.g. `LT2/EM-COR/COR.H.05`, `magnetic_strength` | TL2's `orbit_*` | TL2's BPMs after it, `line_exit`, `injected`, the ring's `tbt_start`, `XPosDD` / `ZPosDD` | TL2's optics; BPMs before it; the ring's closed orbit (`orbit_*`, `XPosSA`) |
+| TL2 steerer, e.g. `LT2/EM-COR/COR.H.05`, `magnetic_strength` | TL2's `orbit_*` | TL2's BPMs after it, `line_exit`, `injected`, the ring's `tbt_start`, `XPosDDC` / `YPosDDC` | TL2's optics; BPMs before it; the ring's closed orbit (`orbit_*`, `XPosSA`) |
 | TL2 quadrupole, e.g. `LT2/EM-QP/QP.12`, `magnetic_strength` | TL2's `beta_*`, `alpha_*`, `nu_*` | `line_exit` and what follows only if the beam is off centre in it | the ring |
-| `geometry` | | `injected`, `tbt_start`, `XPosDD` / `ZPosDD` | TL2 |
-| `n_turns` | | length of `XPosDD` / `ZPosDD`, `survived` | |
+| `geometry` | | `injected`, `tbt_start`, `XPosDDC` / `YPosDDC` | TL2 |
+| `n_turns` | | length of `XPosDDC` / `YPosDDC`, `survived` | |
 | ring steerer, e.g. `AN01-AR/EM-COR/SHF.01-CDLH.01` | ring's `orbit_*`, `XPosSA` | turn by turn data around the new closed orbit | TL2, `line_exit`, `injected` |
-| ring quadrupole, e.g. `AN01-AR/EM-QP/QF01.01` | ring's optics, tunes | `XPosDD` / `ZPosDD`, if the injected beam is off the closed orbit (steer it, or set `geometry`, to see its oscillation change) | TL2, `line_exit`, `injected` |
+| ring quadrupole, e.g. `AN01-AR/EM-QP/QF01.01` | ring's optics, tunes | `XPosDDC` / `YPosDDC`, if the injected beam is off the closed orbit (steer it, or set `geometry`, to see its oscillation change) | TL2, `line_exit`, `injected` |
 | TL2 or ring bends, kickers, septa | nothing: not controlled, writes are refused (as the ring on its own) | | |
 
 A first look: `Inject`, then `LT2/EM-COR/COR.H.05`, `magnetic_strength` = `1e-4`, `Inject`
-again, then `injected` of `simulator/injection/injection` and `XPosDD` of
+again, then `injected` of `simulator/injection/injection` and `XPosDDC` of
 `AN01-AR/DG-EPOS/BPM.02`; `n_turns` = `128` and `Inject` to see the oscillation. Vertical:
-`LT2/EM-COR/COR.V.04`, `ZPosDD`. Back: `0`.
+`LT2/EM-COR/COR.V.04`, `YPosDDC`. Back: `0`.
 
 ## What to take care of
 
@@ -155,7 +155,7 @@ again, then `injected` of `simulator/injection/injection` and `XPosDD` of
 * **`n_turns`** up to 64 * 1024, but tracking runs on the ring's physics engine: writes to
   ring magnets wait for it, and may hit their 30 s timeout during very long runs. Keep it
   small while steering. `DDBufferSize` on a BPM is the same setting, for all BPMs.
-* **Beam loss.** `survived` drops to 0 and `XPosDD` / `ZPosDD` read NaN; put the steerer or
+* **Beam loss.** `survived` drops to 0 and `XPosDDC` / `YPosDDC` read NaN; put the steerer or
   `geometry` back and `Inject` again after the settling time above. If TL2's optics fail, a
   shot injects nothing (its BPMs read NaN, the ring keeps the last shot's data). If the ring's own optics fail (no closed orbit): `Reset` or `Reinit` on its
   simulator.
@@ -179,7 +179,7 @@ print(injection.injected, injection.survived[-1])
 tango.DeviceProxy("LT2/EM-COR/COR.H.05").magnetic_strength = 1e-4
 injection.Inject()           # after TL2's settling time
 bpm = tango.DeviceProxy("AN01-AR/DG-EPOS/BPM.02")
-print(bpm.XPosDD)
+print(bpm.XPosDDC)
 ```
 
 ## Check

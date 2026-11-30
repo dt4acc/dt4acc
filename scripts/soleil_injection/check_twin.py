@@ -6,7 +6,7 @@ machine, that the beam is seen only at a shot:
 * a TL2 steerer change moves TL2's model (``orbit_x`` of its simulator) at once, but
   its BPMs (``XPosSA``) and the injected beam only at the next shot
 * a ring steerer change moves the ring's closed orbit (``XPosSA`` of its BPMs) at once,
-  but its turn by turn data (``XPosDD``) only at the next shot
+  but its turn by turn data (``XPosDDC``) only at the next shot
 * the ring tracks the injected beam from where it enters (``tbt_start`` = ``injected``)
 
 Everything changed is put back. Exit code 0 when everything agrees.
@@ -81,12 +81,12 @@ def main():
     count = shot()
     check(count >= 1, f"Inject: a shot computed (count {count})")
     n_turns = int(inj.n_turns)
-    check(len(ring_bpm.XPosDD) == n_turns, f"{RING_BPM} XPosDD: {n_turns} turns")
+    check(len(ring_bpm.XPosDDC) == n_turns, f"{RING_BPM} XPosDDC: {n_turns} turns")
     check(np.allclose(ring.tbt_start, inj.injected, atol=1e-12), "the ring tracks the injected beam (tbt_start = injected)")
 
     # TL2 steered
     tl_before, model_before = tl_bpms_x(), np.array(tl.orbit_x)
-    injected_before, dd_before = np.array(inj.injected), np.array(ring_bpm.XPosDD)
+    injected_before, dd_before = np.array(inj.injected), np.array(ring_bpm.XPosDDC)
     steerer = proxy(TL_STEERER)
     original_tl = float(steerer.magnetic_strength)
     steerer.magnetic_strength = original_tl + 1e-4
@@ -94,16 +94,16 @@ def main():
     check(not np.allclose(np.array(tl.orbit_x), model_before), f"{TL_STEERER} +1e-4, no shot: TL2's model (orbit_x) follows")
     check(np.allclose(tl_bpms_x(), tl_before) and inj.count == count,
           f"{TL_STEERER} +1e-4, no shot: TL2's {len(TL_BPMS)} BPMs keep the last shot, nothing injected")
-    check(np.allclose(ring_bpm.XPosDD, dd_before, equal_nan=True), "no shot: the ring's turn by turn data stay")
+    check(np.allclose(ring_bpm.XPosDDC, dd_before, equal_nan=True), "no shot: the ring's turn by turn data stay")
     count = shot()
     moved = np.abs(tl_bpms_x() - tl_before)
     check(moved.max() > 1e-3, f"the shot: TL2's BPMs show the steered trajectory (max {moved.max():.3f} mm)")
     check(not np.allclose(inj.injected, injected_before), f"the shot: injected x {inj.injected[0] * 1e3:+.4f} mm")
-    check(not np.allclose(ring_bpm.XPosDD, dd_before), f"the shot: {RING_BPM} XPosDD changed")
+    check(not np.allclose(ring_bpm.XPosDDC, dd_before), f"the shot: {RING_BPM} XPosDDC changed")
     check(np.allclose(ring.tbt_start, inj.injected, atol=1e-12), "tbt_start = injected")
 
     # ring steered
-    sa_before, dd_before = float(ring_bpm.XPosSA), np.array(ring_bpm.XPosDD)
+    sa_before, dd_before = float(ring_bpm.XPosSA), np.array(ring_bpm.XPosDDC)
     rsteerer = proxy(RING_STEERER)
     original_ring = float(rsteerer.magnetic_strength)
     rsteerer.magnetic_strength = original_ring + 2e-5
@@ -111,10 +111,10 @@ def main():
     check(abs(float(ring_bpm.XPosSA) - sa_before) > 1e-4,
           f"{RING_STEERER} +2e-5, no shot: the ring's closed orbit follows ({RING_BPM} XPosSA "
           f"{sa_before:+.4f} -> {float(ring_bpm.XPosSA):+.4f} mm)")
-    check(np.allclose(ring_bpm.XPosDD, dd_before, equal_nan=True) and inj.count == count,
+    check(np.allclose(ring_bpm.XPosDDC, dd_before, equal_nan=True) and inj.count == count,
           "no shot: the ring's turn by turn data stay, nothing injected")
     count = shot()
-    check(not np.allclose(ring_bpm.XPosDD, dd_before), f"the shot: {RING_BPM} XPosDD around the new closed orbit")
+    check(not np.allclose(ring_bpm.XPosDDC, dd_before), f"the shot: {RING_BPM} XPosDDC around the new closed orbit")
     check(np.allclose(ring.tbt_start, inj.injected, atol=1e-12),
           "tbt_start = injected: tracked against the closed orbit as it is at the shot")
 

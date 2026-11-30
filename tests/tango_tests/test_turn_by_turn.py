@@ -4,8 +4,8 @@
   device database, a beam off the closed orbit oscillates with the tunes,
   tracked again only after a change (skipped without the SOLEIL files)
 * the ring simulator's follower, with the service in process
-* a BPM device as SOLEIL's Libera devices (XPosDD / ZPosDD, XPosSA / ZPosSA
-  in mm, DDBufferSize), served in a Tango test context (no database), next
+* a BPM device as SOLEIL II's Libera devices (XPosDDC / YPosDDC, XPosTDP /
+  YPosTDP, XPosSA / YPosSA, XPosFA / YPosFA in mm, Sum*, DDBufferSize), served in a Tango test context (no database), next
   to a stand in for the ring simulator
 """
 import os
@@ -61,7 +61,8 @@ def test_soleil_oscillates_with_the_tunes(soleil_service, plane):
     summary = soleil_service.update()
     assert summary["n_turns"] == 128 and summary["survived"][-1] == 1
     xy = np.asarray(soleil_service.at(summary["bpm_ids"][0]))
-    signal = xy[:128] if plane == 0 else xy[128:]
+    signal = xy[:128] if plane == 0 else xy[128:256]
+    np.testing.assert_array_equal(xy[256:], 1), "x, y, then the particles there"
     _, ring_data, _ = soleil_service.tbt.backend.acc.acc.get_optics()
     q = ring_data.tune[plane]
     assert peak_tune(signal) == pytest.approx(min(q, 1 - q), abs=2e-3)
@@ -143,7 +144,7 @@ def test_follower_publishes_new_results(soleil_service):
     follower.set_n_turns(32)
     assert arrived.wait(30) and follower.count == 1 and news[-1]["n_turns"] == 32
     xy = follower.at(news[-1]["bpm_ids"][5])
-    assert len(xy) == 2 * 32
+    assert len(xy) == 3 * 32, "x, y, the particles there"
     with pytest.raises(ValueError):
         follower.set_n_turns(MAX_TURNS + 1)
     with pytest.raises(ValueError):
@@ -187,16 +188,21 @@ tango = pytest.importorskip("tango")
 from tango.server import Device, attribute, command  # noqa: E402
 from tango.test_context import MultiDeviceTestContext  # noqa: E402
 
+from dt4acc.custom_tango.ioc.devices.bpm_noise import BpmNoiseSettings  # noqa: E402
+
 N_TURNS = 8
 #: x, then y [m]
 XY = np.concatenate([np.arange(N_TURNS) * 1e-4, -np.arange(N_TURNS) * 1e-4])
+#: the particles there, turn after turn: lost after turn 5
+SURVIVED = np.array([1.0] * 5 + [0.0] * (N_TURNS - 5))
 
 
-class RingSimulatorStandIn(Device):
-    """the ring simulator's turn by turn interface, with a fixed result"""
+class RingSimulatorStandIn(BpmNoiseSettings):
+    """the ring simulator's turn by turn interface, with a fixed result, and its BPM noise settings"""
 
     def init_device(self):
         super().init_device()
+        self._bpm_noise()
         self._n_turns = N_TURNS
         self._count = 1
 
@@ -216,7 +222,7 @@ class RingSimulatorStandIn(Device):
     @command(dtype_in=str, dtype_out=(float,))
     def TurnByTurnAt(self, bpm_id):
         assert bpm_id == "TEST_BPM"
-        return XY
+        return np.concatenate([XY, SURVIVED])
 
 
 @pytest.fixture(scope="module")
@@ -241,11 +247,21 @@ def bpm_device():
         module.RING_SIM_DEV = module_ring_sim
 
 
-def test_bpm_turn_by_turn_in_mm(bpm_device):
+@pytest.mark.parametrize("source", ["DDC", "TDP"])
+def test_bpm_turn_by_turn_in_mm(bpm_device, source):
     bpm, _ = bpm_device
-    np.testing.assert_allclose(bpm.XPosDD, XY[:N_TURNS] * M2MM)
-    np.testing.assert_allclose(bpm.ZPosDD, XY[N_TURNS:] * M2MM)
-    assert bpm.get_attribute_config("XPosDD").unit == "mm"
+    np.testing.assert_allclose(bpm.read_attribute(f"XPos{source}").value, XY[:N_TURNS] * M2MM)
+    np.testing.assert_allclose(bpm.read_attribute(f"YPos{source}").value, XY[N_TURNS:] * M2MM)
+    np.testing.assert_array_equal(bpm.read_attribute(f"Sum{source}").value, SURVIVED)
+    assert bpm.get_attribute_config(f"XPos{source}").unit == "mm"
+    assert bpm.get_attribute_config(f"YPos{source}").unit == "mm"
+
+
+def test_bpm_old_names_gone(bpm_device):
+    """SOLEIL II's names: DD is DDC, Z is Y"""
+    bpm, _ = bpm_device
+    names = set(bpm.get_attribute_list())
+    assert not names & {"XPosDD", "ZPosDD", "ZPosSA"}
 
 
 def test_bpm_buffer_size_is_the_ring_simulators_turns(bpm_device):
@@ -289,5 +305,89 @@ def test_bpm_warns_once_about_changed_units(bpm_device, monkeypatch):
 def test_bpm_slow_acquisition_in_mm(bpm_device):
     bpm, _ = bpm_device
     # no ring simulator orbit events here: the closed orbit is still 0
-    assert bpm.XPosSA == 0.0 and bpm.ZPosSA == 0.0
-    assert bpm.get_attribute_config("ZPosSA").unit == "mm"
+    for source in ("SA", "FA"):
+        assert bpm.read_attribute(f"XPos{source}").value == 0.0
+        assert bpm.read_attribute(f"YPos{source}").value == 0.0
+        assert bpm.get_attribute_config(f"YPos{source}").unit == "mm"
+        assert bpm.read_attribute(f"Sum{source}").value == 1.0, "a closed orbit"
+
+
+
+# --- noise on the BPMs' readings (#82)
+def new_turn_by_turn(bpm, ring_sim):
+    """a new result of the ring simulator (its count goes up), read at the BPM"""
+    bpm.DDBufferSize = N_TURNS
+    return np.asarray(bpm.XPosDDC)
+
+
+def test_bpm_turn_by_turn_noise_follows_the_ring_simulators_settings(bpm_device):
+    import time
+
+    bpm, ring_sim = bpm_device
+    exact = XY[:N_TURNS] * M2MM
+    sim = tango.DeviceProxy(ring_sim)
+    assert not sim.bpm_noise_tbt_enable and not sim.bpm_noise_sa_enable, "off by default"
+    np.testing.assert_array_equal(new_turn_by_turn(bpm, ring_sim), exact)
+
+    sim.bpm_noise_tbt_sigma = 0.05
+    sim.bpm_noise_tbt_enable = True
+    try:
+        # the BPM follows by a change event: a new result after it arrived is noisy
+        end = time.time() + 10
+        while np.array_equal(got := new_turn_by_turn(bpm, ring_sim), exact) and time.time() < end:
+            time.sleep(0.1)
+        assert not np.allclose(got, exact, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(got, exact, atol=6 * 0.05)
+        assert bpm.x == 0.0, "the model (x, m) stays exact"
+    finally:
+        sim.bpm_noise_tbt_enable = False
+    end = time.time() + 10
+    while not np.array_equal(got := new_turn_by_turn(bpm, ring_sim), exact) and time.time() < end:
+        time.sleep(0.1)
+    np.testing.assert_array_equal(got, exact)
+
+
+def test_bpm_noise_sigma_not_negative(bpm_device):
+    _, ring_sim = bpm_device
+    sim = tango.DeviceProxy(ring_sim)
+    with pytest.raises(tango.DevFailed):
+        sim.bpm_noise_sa_sigma = -1.0
+    assert sim.bpm_noise_sa_sigma == pytest.approx(0.001), "the default 1 um, shown in mm"
+
+
+def test_bpm_noise_acts_at_once(bpm_device):
+    """a change of the settings: the latest readings (here the orbit at 0) get the noise
+    without a new orbit or turn by turn result"""
+    import time
+
+    bpm, ring_sim = bpm_device
+    sim = tango.DeviceProxy(ring_sim)
+    sim.bpm_noise_sa_sigma = 0.01
+    sim.bpm_noise_sa_enable = True
+    try:
+        end = time.time() + 10
+        while bpm.XPosSA == 0.0 and time.time() < end:
+            time.sleep(0.1)
+        assert bpm.XPosSA != 0.0 and bpm.XPosFA == bpm.XPosSA and abs(bpm.YPosSA) < 6 * 0.01
+        assert bpm.SumSA == 1.0, "the sum stays exact"
+    finally:
+        sim.bpm_noise_sa_enable = False
+    end = time.time() + 10
+    while bpm.XPosSA != 0.0 and time.time() < end:
+        time.sleep(0.1)
+    assert bpm.XPosSA == 0.0 and bpm.YPosSA == 0.0
+
+
+def test_apply_setting():
+    from dt4acc.core.bl.noise import BpmNoise
+    from dt4acc.custom_tango.ioc.devices.bpm_noise import NOISE_ATTRIBUTES, apply_setting, attribute_value
+
+    noise = BpmNoise()
+    assert set(NOISE_ATTRIBUTES) == {f"bpm_noise_{k}_{s}" for k in ("sa", "tbt") for s in ("enable", "sigma")}
+    apply_setting(noise, "bpm_noise_sa_enable", True)
+    apply_setting(noise, "bpm_noise_tbt_sigma", 0.2)
+    assert noise.sa.enabled and not noise.tbt.enabled
+    assert noise.tbt.sigma == pytest.approx(0.2e-3), "set in mm, kept in m"
+    assert attribute_value(noise, "bpm_noise_tbt_sigma") == pytest.approx(0.2)
+    with pytest.raises(ValueError):
+        apply_setting(noise, "bpm_noise_sa_sigma", float("nan"))

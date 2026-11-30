@@ -14,7 +14,7 @@ Different, because it is a line:
 
 | write | what moves |
 |---|---|
-| steerer, `LT2/EM-COR/COR.H.01` ... `COR.H.05`, `COR.V.01` ... `COR.V.04`, `magnetic_strength` [rad] | `orbit_*` and BPMs (`LT2/DG-EPOS/BPM.01` ... `BPM.06`: `XPosSA`, `ZPosSA`) after it |
+| steerer, `LT2/EM-COR/COR.H.01` ... `COR.H.05`, `COR.V.01` ... `COR.V.04`, `magnetic_strength` [rad] | `orbit_*` and BPMs (`LT2/DG-EPOS/BPM.01` ... `BPM.06`: `XPosSA`, `YPosSA`) after it |
 | quadrupole, `LT2/EM-QP/QP.01` ... `QP.12`, `magnetic_strength` | `beta_*`, `alpha_*`, `nu_*`; trajectory if the beam is off centre in it |
 | bends, kickers, septa | nothing: not controlled, as in the ring; writes are refused |
 
