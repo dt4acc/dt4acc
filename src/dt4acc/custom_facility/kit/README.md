@@ -145,12 +145,20 @@ Against MML itself (MATLAB with KIT's MML; `dt4acc_agent`'s
 compares the design currents, the conversion over MML's setpoint ranges, the
 orbit change of a corrector step and the tunes (with Q1 + 1 A).
 
-What it found:
+What it found (KIT's MML data of 2026-12, mode 21 "2.5 GeV, Low Beta (Simulator)"):
 
-* currents, strengths: as MML's to 2e-8 (relative): MML divides by the beam's
-  energy, dt4acc by its momentum (Brho); the difference is (m c^2 / E)^2 / 2
-  at 2.5 GeV. Correctors: exactly
+* design currents of all quadrupoles, sextupoles (SH) and correctors, and the
+  conversion over MML's setpoint ranges (the weaker corrector of sector 3
+  too): as MML's to 2e-8 (relative). MML divides by the beam's energy, dt4acc
+  by its momentum (Brho): (m c^2 / E)^2 / 2 = 2e-8 at 2.5 GeV
+* closed orbit change of a horizontal (+0.1 A) and a vertical (+0.2 A)
+  corrector at all 39 BPMs: as MML's to 2e-8
+* tunes: 1 - 2e-4 off MML's `modeltune` (open). The orbit response agreeing
+  to 2e-8 says the lattice model is MML's; the twin computes 6D (its RF
+  frequency sets a momentum offset of 4e-5, vertical chromaticity 8.4), 4D it
+  is closer but not equal
 * MML forces K to 0 near 0 A and to its sign; the twin does not (below)
+* SV1 / SV2: MML's own `anka_amp2k` fails ("Unknown family"): nothing to compare
 
 ## 7. Limits, to be confirmed by KIT
 
