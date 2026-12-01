@@ -153,8 +153,8 @@ defaults of the rms values are that study's; all act at the next shot:
   left turn after turn.
 * The errors act on the beam only: the magnets' setpoints and TL2's model (`orbit_*`, optics)
   stay the design ones, as the operators see them at the machine.
-* A shot of 1000 particles through TL2 takes well below a second; in the ring the time grows
-  with particles times `n_turns`.
+* A shot of 1000 particles takes about 2 s with 2 turns, about 60 s with 100 turns (z3):
+  the ring's time grows with particles times `n_turns`.
 * Not yet: the MIK (#77), errors of the ring, the injection working point (`geometry`).
 
 ```python
