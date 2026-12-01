@@ -153,10 +153,12 @@ What it found (KIT's MML data of 2026-12, mode 21 "2.5 GeV, Low Beta (Simulator)
   by its momentum (Brho): (m c^2 / E)^2 / 2 = 2e-8 at 2.5 GeV
 * closed orbit change of a horizontal (+0.1 A) and a vertical (+0.2 A)
   corrector at all 39 BPMs: as MML's to 2e-8
-* tunes: 1 - 2e-4 off MML's `modeltune` (open). The orbit response agreeing
-  to 2e-8 says the lattice model is MML's; the twin computes 6D (its RF
-  frequency sets a momentum offset of 4e-5, vertical chromaticity 8.4), 4D it
-  is closer but not equal
+* tunes (open): 1e-4 off MML's `modeltune` at the design, 3.6e-4 with Q1
+  +1 A; the tune change of Q1 +1 A is 1.5 % (H) and 4 % (V) larger in the
+  twin. The orbit response agreeing to 2e-8 says the lattice model is MML's;
+  the twin computes 6D (its RF frequency sets a momentum offset of 4e-5,
+  vertical chromaticity 8.4), 4D it is closer but not equal: how MML's
+  modeltune computes its tunes is still to be checked
 * MML forces K to 0 near 0 A and to its sign; the twin does not (below)
 * SV1 / SV2: MML's own `anka_amp2k` fails ("Unknown family"): nothing to compare
 
