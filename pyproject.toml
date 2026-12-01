@@ -23,7 +23,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "dt4acc-lib>=2.0.0a0",
+    "dt4acc-lib>=2.0.0a1",
     # for BESSY II
     # actually required by custom bessyii
     # currently bessyii load managers used by
