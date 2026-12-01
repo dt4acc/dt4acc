@@ -225,6 +225,23 @@ print(tango.DeviceProxy("AN01-AR/DG-EPOS/BPM.02").XPosDDC)   # 128 turns [mm]
   act at the next shot.
 * **Beam loss** at injection: `survived` and `SumDDC` drop to 0, `XPosDDC` reads NaN.
 
+### A bunch, jitter and errors (as SOLEIL's injection loss study)
+
+By default a shot is one particle, the centroid, without errors. For injection losses as in
+SOLEIL's study (IPAC'26 WEP5008), on the same device:
+
+```python
+injection.n_particles = 1000        # a Gaussian bunch, emittances 5 / 0.5 nm rad
+injection.jitter_enabled = True     # shot to shot: booster's beam, TL2's kickers and septa
+injection.errors_enabled = True     # static: 1 % on the final triplet, roll of the quadrupoles, ...
+injection.Inject()
+print(injection.n_injected, injection.survived[-1])   # particles injected, still there at the end
+```
+
+The rms values (`jitter_rms`, `errors_rms`) default to the study's, `seed` picks another
+pattern of static errors. The errors act on the beam only: the setpoints and TL2's model stay
+the design ones. Details: [`../soleil_injection/README.md`](../soleil_injection/README.md#bunch-jitter-and-errors).
+
 Inject after a change has settled (TL2 1 to 2 s, the ring about 20 s). What moves what, in
 detail: [`../soleil_injection/README.md`](../soleil_injection/README.md).
 
@@ -267,6 +284,8 @@ pytest tests/tango_tests/test_turn_by_turn.py    # a run of its own: it starts a
   injected beam are not machine values yet.
 * **Kickers and septa** do not act on the beam; SOLEIL II's multipole injection kicker (MIK)
   is not modelled yet (#77). Without it a realistic geometry is lost at turn 0.
+* **Errors** only of TL2 and the booster's beam (#114); the ring is the design lattice, and
+  its apertures (septum, where the beam is lost) are not modelled yet.
 * **Sums** count tracked particles, not scaled to a beam current.
 * **Supplies** (`--view device`, TL2): no current to strength data yet, the value is the
   magnet's strength.
