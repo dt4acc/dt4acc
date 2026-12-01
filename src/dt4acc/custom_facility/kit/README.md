@@ -71,15 +71,21 @@ The container sees your home; other folders need `--bind`.
 
 ### B. From Python
 
-The KIT twin is not yet in a PyPI release (dt4acc 0.9.1, dt4acc-lib 0.9.0 are
-older): install both from git, the lib first (until the KIT twin is merged:
-dt4acc's branch `dev/feature/kit-twin` instead of `dev/main`):
+> **Not released yet.** The KIT twin is not in a PyPI release: `pip install
+> dt4acc` gives an older dt4acc (0.9.1) without it, and dt4acc-lib 0.9.0 on
+> PyPI lacks what the twin needs (turn by turn stops). Until both are
+> released, clone the two repositories and install them, the lib first.
 
 ```bash
-pip install "dt4acc-lib @ git+https://github.com/dt4acc/dt4acc-lib.git@dev/main"
-pip install "dt4acc[epics,kit] @ git+https://github.com/dt4acc/dt4acc.git@dev/main"
-# or from clones: pip install -e <dt4acc-lib>; pip install -e <dt4acc>[epics,kit]
+git clone -b dev/main https://github.com/dt4acc/dt4acc-lib.git
+git clone -b dev/main https://github.com/dt4acc/dt4acc.git   # until the KIT twin is merged: -b dev/feature/kit-twin
+python -m venv venv-kit
+source venv-kit/bin/activate
+pip install -e ./dt4acc-lib
+pip install -e "./dt4acc[epics,kit]"
 ```
+
+Then, in that environment:
 
 ```bash
 dt4acc_kit                                            # ~/Documents/dt4acc_config_data_kit
