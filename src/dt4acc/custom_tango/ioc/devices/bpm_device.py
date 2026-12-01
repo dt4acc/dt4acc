@@ -12,27 +12,53 @@ Attributes (read-only, polled every 1s from local cache):
     x   — horizontal closed-orbit position at this BPM [m]
     y   — vertical closed-orbit position at this BPM [m]
 
-As the Libera Brilliance Plus electronics' Tango devices at SOLEIL (the
-names SOLEIL's MML reads), in mm:
-    XPosSA, ZPosSA — slow acquisition: the closed orbit
-    XPosDD, ZPosDD — turn by turn (custom_tango/ioc/turn_by_turn): the
-                     ring simulator's latest result at this BPM
-    DDBufferSize   — turns; the twin tracks one beam for all BPMs, so a
-                     write sets it for all of them (ring simulator's tbt_n_turns)
+As the Libera Brilliance Plus electronics' Tango devices of SOLEIL II:
+``XPos<source>`` / ``YPos<source>`` [mm] and ``Sum<source>`` for the data
+sources
+
+    SA   — slow acquisition (orbit, SOFB): the closed orbit
+    FA   — fast acquisition (FOFB, fast response matrices): the twin serves
+           the same as SA
+    DDC  — turn by turn, Digital Down Conversion: the ring simulator's latest
+           turn by turn result at this BPM (custom_tango/ioc/turn_by_turn)
+    TDP  — turn by turn, Time Domain Processing (no turn mixing): the twin
+           serves the same as DDC
+
+    Sum  — DDC / TDP: the particles still there at this BPM, turn after
+           turn (a beam loss shows); SA / FA: 1 with a closed orbit, else 0.
+           Not yet scaled to a beam current.
+    DDBufferSize — turns; the twin tracks one beam for all BPMs, so a
+           write sets it for all of them (ring simulator's tbt_n_turns)
+
+Noise (#82, :mod:`dt4acc.custom_tango.ioc.devices.bpm_noise`): the ring
+simulator's ``bpm_noise_*`` settings, followed by change events. When on, the
+positions (SA / FA, DDC / TDP) get a new sample with each new orbit or turn by
+turn result, and at once when a setting changes; x and y (the model) and the
+sums stay exact. The noise works in m (:mod:`dt4acc.core.bl.noise`).
+
+Single pass (``mexec_config.SINGLE_PASS``, a transfer line of an injection
+twin): x / y follow the simulator's ``shot_x`` / ``shot_y``, the trajectory at
+the last shot, instead of ``orbit_x`` / ``orbit_y``: a line carries beam only
+during a shot, its BPMs keep the shot's reading until the next.
 """
 import numpy as np
 from tango import AttrWriteType, AttrDataFormat, DevState, DevDouble, EventType
 from tango.server import Device, attribute, device_property
 from tango import DeviceProxy
 
+from dt4acc.core.bl.noise import BpmNoise
 from dt4acc.core.utils.logger import get_logger
+from dt4acc.custom_tango.ioc.devices.bpm_noise import NOISE_ATTRIBUTES, apply_setting
 from dt4acc.custom_tango.ioc.devices.virtual_devices import RING_SIM_DEV
+from dt4acc.custom_tango.ioc.mexec_config import SINGLE_PASS
 from dt4acc.custom_tango.ioc.turn_by_turn import M2MM, MAX_TURNS
 
 logger = get_logger()
 
 #: what the position attributes of the device serve
 BPM_UNIT = "mm"
+#: the simulator's attributes x / y follow: the model, or in single pass the last shot
+POSITION_ATTRIBUTES = ("shot_x", "shot_y") if SINGLE_PASS else ("orbit_x", "orbit_y")
 
 
 def unit_mismatches(properties, expected: str = BPM_UNIT) -> list:
@@ -69,10 +95,20 @@ class BPMDevice(Device):
         super().init_device()
         self._x = 0.0
         self._y = 0.0
-        #: turn by turn data of the ring simulator's result tbt_count [mm]
+        #: what the BPM measures of x / y [mm]: with noise when it is on
+        self._sa_x = 0.0
+        self._sa_y = 0.0
+        #: a copy of the ring simulator's noise settings, followed by events
+        self._noise = BpmNoise()
+        self._noise_subscribed = False
+        #: turn by turn data of the ring simulator's result tbt_count: the
+        #: model's [m] and what the BPM measures [mm]; the particles there
         self._tbt_count = None
+        self._tbt_model_x = np.zeros(0)
+        self._tbt_model_y = np.zeros(0)
         self._tbt_x = np.zeros(0)
         self._tbt_y = np.zeros(0)
+        self._tbt_sum = np.zeros(0)
         self._units_checked = set()
         self._event_ids = []
         self._ringsim = None
@@ -81,28 +117,73 @@ class BPMDevice(Device):
         logger.info("Initializing BPMDevice: %s lattice_id=%s orbit_index=%d",
                     self.get_name(), self.lattice_id, self.orbit_index)
         self._subscribe_orbit_events()
+        self._subscribe_noise_events()
 
     def always_executed_hook(self):
         """Retry subscription if not yet connected — ringsimulator may not
         have been running when init_device was called."""
         if not self._subscribed:
             self._subscribe_orbit_events()
+        if not self._noise_subscribed:
+            self._subscribe_noise_events()
+
+    def _subscribe_noise_events(self):
+        """Follow the ring simulator's bpm_noise_* settings; retried as the orbit's.
+        A ring simulator without them: no noise"""
+        try:
+            # a proxy of its own: kept only once subscribed, as the orbit's
+            ringsim = DeviceProxy(RING_SIM_DEV)
+            ringsim.set_timeout_millis(3000)
+            ids = [
+                ringsim.subscribe_event(
+                    name, EventType.CHANGE_EVENT, lambda event, name=name: self._on_noise(name, event)
+                )
+                for name in NOISE_ATTRIBUTES
+            ]
+            self._noise_event_ids = ids
+            self._noise_proxy = ringsim
+            self._noise_subscribed = True
+        except Exception as exc:
+            logger.debug("BPMDevice %s: noise subscription failed (will retry): %s", self.get_name(), exc)
+
+    def _on_noise(self, name: str, event):
+        """a setting changed: taken, and acts at once on the latest readings"""
+        if event.err or event.attr_value is None:
+            return
+        try:
+            apply_setting(self._noise, name, event.attr_value.value)
+        except Exception as exc:
+            logger.info("BPMDevice %s: noise setting %s not taken: %s", self.get_name(), name, exc)
+            return
+        self._measure_sa()
+        self._measure_tbt()
+
+    def _measure_sa(self):
+        """the slow acquisition's reading of the model's x / y [mm]: one draw for both planes"""
+        x, y = self._noise.sa.apply(np.array([self._x, self._y]))
+        self._sa_x, self._sa_y = float(x) * M2MM, float(y) * M2MM
+
+    def _measure_tbt(self):
+        """the turn by turn reading of the model's [mm]"""
+        self._tbt_x = self._noise.tbt.apply(self._tbt_model_x) * M2MM
+        self._tbt_y = self._noise.tbt.apply(self._tbt_model_y) * M2MM
 
     def _subscribe_orbit_events(self):
-        """Subscribe to orbit_x / orbit_y change events on RingSimulatorDevice.
+        """Subscribe to orbit_x / orbit_y (single pass: shot_x / shot_y) change events on RingSimulatorDevice.
         Called at init and retried via always_executed_hook until successful."""
         try:
             logger.info("BPMDevice %s: subscribing to %s orbit events (index=%d s_pos=%.3f)",
                         self.get_name(), RING_SIM_DEV, self.orbit_index, self.s_pos)
             ringsim = DeviceProxy(RING_SIM_DEV)
             ringsim.set_timeout_millis(3000)
+            attr_x, attr_y = POSITION_ATTRIBUTES
             eid_x = ringsim.subscribe_event(
-                "orbit_x", EventType.CHANGE_EVENT, self._on_orbit_x
+                attr_x, EventType.CHANGE_EVENT, self._on_orbit_x
             )
             eid_y = ringsim.subscribe_event(
-                "orbit_y", EventType.CHANGE_EVENT, self._on_orbit_y
+                attr_y, EventType.CHANGE_EVENT, self._on_orbit_y
             )
-            self._event_ids = [eid_x, eid_y]
+            self._event_ids += [eid_x, eid_y]
             self._ringsim = ringsim  # keep reference alive
             self._subscribed = True
             logger.info("BPMDevice %s: subscribed OK (eid_x=%s eid_y=%s)",
@@ -129,6 +210,7 @@ class BPMDevice(Device):
                          self.get_name(), len(arr), self.orbit_index)
             if self.orbit_index < len(arr):
                 self._x = float(arr[self.orbit_index])
+                self._sa_x = float(self._noise.sa.apply(self._x)) * M2MM
             else:
                 logger.info("BPMDevice %s: orbit_index=%d >= orbit_x len=%d",
                                self.get_name(), self.orbit_index, len(arr))
@@ -144,16 +226,19 @@ class BPMDevice(Device):
             arr = event.attr_value.value
             if arr is not None and self.orbit_index < len(arr):
                 self._y = float(arr[self.orbit_index])
+                self._sa_y = float(self._noise.sa.apply(self._y)) * M2MM
         except Exception as exc:
             logger.info("BPMDevice %s: _on_orbit_y failed: %s", self.get_name(), exc)
 
     def delete_device(self):
-        try:
-            if hasattr(self, "_ringsim") and self._event_ids:
-                for eid in self._event_ids:
-                    self._ringsim.unsubscribe_event(eid)
-        except Exception:
-            pass
+        for proxy, ids in ((getattr(self, "_ringsim", None), getattr(self, "_event_ids", [])),
+                           (getattr(self, "_noise_proxy", None), getattr(self, "_noise_event_ids", []))):
+            try:
+                if proxy is not None:
+                    for eid in ids:
+                        proxy.unsubscribe_event(eid)
+            except Exception:
+                pass
 
     @attribute(dtype=DevDouble, label="Horizontal position", unit="m",
                polling_period=1000)
@@ -165,32 +250,88 @@ class BPMDevice(Device):
     def y(self) -> float:
         return self._y
 
-    # --- as the Libera Brilliance Plus devices at SOLEIL [mm]
+    # --- as the Libera Brilliance Plus devices of SOLEIL II [mm]
+    # slow acquisition (SA) and fast acquisition (FA): the closed orbit
+    def _sa(self, name: str, value: float) -> float:
+        self._check_units(name)
+        return value
+
+    def _orbit_sum(self) -> float:
+        """1 with a closed orbit, else 0 (no beam: NaN positions)"""
+        return float(np.isfinite(self._x) and np.isfinite(self._y))
+
     @attribute(dtype=DevDouble, label="X.Pos.SA", unit="mm", format="%8.4f",
                description="Slow Acquisition: X (closed orbit)")
     def XPosSA(self) -> float:
-        self._check_units("XPosSA")
-        return self._x * M2MM
+        return self._sa("XPosSA", self._sa_x)
 
-    @attribute(dtype=DevDouble, label="Z.Pos.SA", unit="mm", format="%8.4f",
-               description="Slow Acquisition: Z (closed orbit)")
-    def ZPosSA(self) -> float:
-        self._check_units("ZPosSA")
-        return self._y * M2MM
+    @attribute(dtype=DevDouble, label="Y.Pos.SA", unit="mm", format="%8.4f",
+               description="Slow Acquisition: Y (closed orbit)")
+    def YPosSA(self) -> float:
+        return self._sa("YPosSA", self._sa_y)
+
+    @attribute(dtype=DevDouble, label="Sum SA", format="%8.4f",
+               description="Slow Acquisition: sum; the twin: 1 with a closed orbit, else 0")
+    def SumSA(self) -> float:
+        return self._orbit_sum()
+
+    @attribute(dtype=DevDouble, label="X.Pos.FA", unit="mm", format="%8.4f",
+               description="Fast Acquisition: X; the twin: as XPosSA")
+    def XPosFA(self) -> float:
+        return self._sa("XPosFA", self._sa_x)
+
+    @attribute(dtype=DevDouble, label="Y.Pos.FA", unit="mm", format="%8.4f",
+               description="Fast Acquisition: Y; the twin: as YPosSA")
+    def YPosFA(self) -> float:
+        return self._sa("YPosFA", self._sa_y)
+
+    @attribute(dtype=DevDouble, label="Sum FA", format="%8.4f",
+               description="Fast Acquisition: sum; the twin: as SumSA")
+    def SumFA(self) -> float:
+        return self._orbit_sum()
+
+    # turn by turn: DDC and TDP serve the same in the twin
+    def _tbt(self, name: str, which: str):
+        if name.startswith(("X", "Y")):
+            self._check_units(name)
+        self._update_turn_by_turn()
+        return getattr(self, which)
 
     @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_TURNS,
-               label="DD X Pos.", unit="mm", format="%8.4f", description="Turn by turn data: X Pos.")
-    def XPosDD(self):
-        self._check_units("XPosDD")
-        self._update_turn_by_turn()
-        return self._tbt_x
+               label="DDC X Pos.", unit="mm", format="%8.4f",
+               description="Turn by turn (Digital Down Conversion): X Pos.")
+    def XPosDDC(self):
+        return self._tbt("XPosDDC", "_tbt_x")
 
     @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_TURNS,
-               label="DD Z Pos.", unit="mm", format="%8.4f", description="Turn by turn data: Z Pos.")
-    def ZPosDD(self):
-        self._check_units("ZPosDD")
-        self._update_turn_by_turn()
-        return self._tbt_y
+               label="DDC Y Pos.", unit="mm", format="%8.4f",
+               description="Turn by turn (Digital Down Conversion): Y Pos.")
+    def YPosDDC(self):
+        return self._tbt("YPosDDC", "_tbt_y")
+
+    @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_TURNS,
+               label="DDC Sum", format="%8.4f",
+               description="Turn by turn (Digital Down Conversion): sum; the twin: the particles still there")
+    def SumDDC(self):
+        return self._tbt("SumDDC", "_tbt_sum")
+
+    @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_TURNS,
+               label="TDP X Pos.", unit="mm", format="%8.4f",
+               description="Turn by turn (Time Domain Processing): X Pos.; the twin: as XPosDDC")
+    def XPosTDP(self):
+        return self._tbt("XPosTDP", "_tbt_x")
+
+    @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_TURNS,
+               label="TDP Y Pos.", unit="mm", format="%8.4f",
+               description="Turn by turn (Time Domain Processing): Y Pos.; the twin: as YPosDDC")
+    def YPosTDP(self):
+        return self._tbt("YPosTDP", "_tbt_y")
+
+    @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_TURNS,
+               label="TDP Sum", format="%8.4f",
+               description="Turn by turn (Time Domain Processing): sum; the twin: as SumDDC")
+    def SumTDP(self):
+        return self._tbt("SumTDP", "_tbt_sum")
 
     @attribute(dtype=int, access=AttrWriteType.READ_WRITE, min_value=1, max_value=MAX_TURNS,
                label="DD Buffer Size", unit="turns",
@@ -232,7 +373,8 @@ class BPMDevice(Device):
         count = ringsim.read_attribute("tbt_count").value
         if count == self._tbt_count:
             return
-        xy = np.asarray(ringsim.command_inout("TurnByTurnAt", self.lattice_id), dtype=np.float64)
-        n = len(xy) // 2
-        self._tbt_x, self._tbt_y = xy[:n] * M2MM, xy[n:] * M2MM
+        data = np.asarray(ringsim.command_inout("TurnByTurnAt", self.lattice_id), dtype=np.float64)
+        n = len(data) // 3
+        self._tbt_model_x, self._tbt_model_y, self._tbt_sum = data[:n], data[n:2 * n], data[2 * n:]
+        self._measure_tbt()
         self._tbt_count = count

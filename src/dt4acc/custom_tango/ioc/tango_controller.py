@@ -113,20 +113,10 @@ class TangoController(ControllerInterface):
             raise RuntimeError("TangoController: no sync_reinit callable registered")
         logger.warning("TangoController.reinit: reinitialising backend to nominal state...")
 
-        shared_loop = get_shared_event_loop()
-
         # Reload lattice + clear error state
         self._sync_reinit()
 
-        # Queue fresh full calculation
-        asyncio.run_coroutine_threadsafe(
-            self.delegate.reread_default_readings(),
-            shared_loop
-        ).result(timeout=10)
-
-        # Refresh all MagnetDevice local attributes from the reloaded lattice
-        self._refresh_all_magnet_devices()
-
+        self._recalculate_in_background("reinit")
         logger.warning("TangoController.reinit: done — recalculation queued")
 
     def acknowledge(self) -> None:
@@ -161,27 +151,48 @@ class TangoController(ControllerInterface):
             raise RuntimeError("TangoController: no sync_reset callable registered")
         logger.warning("TangoController.reset: clearing backend state...")
 
-        shared_loop = get_shared_event_loop()
-
         # Clear error state
         self._sync_reset()
 
-        # Queue fresh full calculation
-        asyncio.run_coroutine_threadsafe(
-            self.delegate.reread_default_readings(),
-            shared_loop
-        ).result(timeout=10)
-
-        # Refresh all MagnetDevice local attributes from the reloaded lattice
-        self._refresh_all_magnet_devices()
-
+        self._recalculate_in_background("reset")
         logger.warning("TangoController.reset: done — recalculation queued")
+
+    def _recalculate_in_background(self, what: str) -> None:
+        """Queue a fresh full calculation without waiting for it, then refresh the
+        magnet devices from the lattice (here, as before: the lattice is already
+        reloaded or kept, and a refresh left to the background could overwrite a
+        magnet written in the meantime).
+
+        Reset / Reinit run in the simulator device's Tango thread, which holds the
+        device's serialization monitor. The calculation's results are pushed to
+        that same device by DeviceProxy (``push_orbit_x``, ...): waiting for them
+        here deadlocks until the timeouts, and the heartbeat's ``Recalculate``
+        calls pile up behind it, so the device answers no more (seen on the
+        SOLEIL TL2 simulator after an optics failure). The results arrive once
+        the command has returned.
+        """
+        future = asyncio.run_coroutine_threadsafe(
+            self.delegate.reread_default_readings(), get_shared_event_loop()
+        )
+
+        def log_failure(done):
+            try:
+                done.result()
+            except Exception as exc:
+                logger.warning("TangoController.%s: recalculation failed: %s", what, exc)
+
+        future.add_done_callback(log_failure)
+        self._refresh_all_magnet_devices()
 
     def _refresh_all_magnet_devices(self) -> None:
         """
         Refresh local device attributes from the current backend lattice.
         Bulk-refreshes this process cache, then asks exported devices that
         support RefreshFromCache to resynchronise their own process-local state.
+
+        Only this twin's devices (its device list, ``config.data.querries``):
+        twins sharing a Tango database (the SOLEIL injection twin: TL2 and the
+        ring) refresh their own, not each other's (the ring's take about 100 s).
         """
         try:
             from dt4acc.custom_tango.ioc.single_server import (
@@ -191,6 +202,9 @@ class TangoController(ControllerInterface):
             refresh_cache_from_lattice(sync_proxy, _my_magnet_uuids, _uuid_to_prop)
 
             from tango import Database, DeviceProxy
+            from dt4acc.config.data.querries import get_controlled_elements
+            own = {name.lower() for m in get_controlled_elements()
+                   for name in (m.get("name"), m.get("pc")) if name}
             db = Database()
             refreshable_classes = (
                 "MultipoleDevice",
@@ -204,6 +218,8 @@ class TangoController(ControllerInterface):
             for class_name in refreshable_classes:
                 dev_list = db.get_device_exported_for_class(class_name)
                 for dev_name in dev_list.value_string:
+                    if str(dev_name).lower() not in own:
+                        continue
                     try:
                         dp = DeviceProxy(str(dev_name))
                         dp.set_timeout_millis(5000)
