@@ -13,7 +13,7 @@ locally; the twin reads two files made from them.
 | what | why | where from |
 |---|---|---|
 | KIT's MML data | to make the twin's files, once | KIT: a `*savemml*.mat` file and MML's `anka_magnetconfig.m` |
-| the container (Apptainer / SingularityCE) or a Python environment with dt4acc | runs the twin | the project's container registry (`kit-twin-...` tags), or `pip install dt4acc[epics]` |
+| the container (Apptainer / SingularityCE) or a Python environment with dt4acc | runs the twin | the project's container registry (`kit-twin-...` tags), or dt4acc and dt4acc-lib from git (section 3 B) |
 | an EPICS client | to look at the PVs | `caget` / `pvget`, Phoebus, p4p, pyepics |
 
 MATLAB is **not** needed: the files are made with Python.
@@ -71,8 +71,17 @@ The container sees your home; other folders need `--bind`.
 
 ### B. From Python
 
+The KIT twin is not yet in a PyPI release (dt4acc 0.9.1, dt4acc-lib 0.9.0 are
+older): install both from git, the lib first (until the KIT twin is merged:
+dt4acc's branch `dev/feature/kit-twin` instead of `dev/main`):
+
 ```bash
-pip install dt4acc[epics]          # or a clone: pip install -e .[epics]
+pip install "dt4acc-lib @ git+https://github.com/dt4acc/dt4acc-lib.git@dev/main"
+pip install "dt4acc[epics,kit] @ git+https://github.com/dt4acc/dt4acc.git@dev/main"
+# or from clones: pip install -e <dt4acc-lib>; pip install -e <dt4acc>[epics,kit]
+```
+
+```bash
 dt4acc_kit                                            # ~/Documents/dt4acc_config_data_kit
 dt4acc_kit --data-dir /data/kit                       # elsewhere
 dt4acc_kit --setup my_setup.json --lattice my_lattice.json
