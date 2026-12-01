@@ -156,6 +156,8 @@ defaults of the rms values are that study's; all act at the next shot:
 * A shot of 1000 particles takes about 2 s with 2 turns, about 60 s with 100 turns (z3):
   the ring's time grows with particles times `n_turns`.
 * Not yet: the MIK (#77), errors of the ring, the injection working point (`geometry`).
+* Test: `TANGO_HOST=H:P python scripts/soleil_injection/check_errors.py` against a running
+  twin (about a minute, puts the settings back); `pytest tests/test_line_shot.py` without one.
 
 ```python
 injection.n_particles = 1000

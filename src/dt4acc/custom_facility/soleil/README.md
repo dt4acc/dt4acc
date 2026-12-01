@@ -236,11 +236,29 @@ injection.jitter_enabled = True     # shot to shot: booster's beam, TL2's kicker
 injection.errors_enabled = True     # static: 1 % on the final triplet, roll of the quadrupoles, ...
 injection.Inject()
 print(injection.n_injected, injection.survived[-1])   # particles injected, still there at the end
+print(tango.DeviceProxy("AN01-AR/DG-EPOS/BPM.02").SumDDC)   # particles there, turn after turn
+print(injection.static_errors)      # the errors drawn, per element (JSON)
+
+injection.errors_rms = [0.05, 0.2e-3, 4.7e-4]   # e.g. 5 % on the final triplet, as the study
+injection.seed = 3                  # another pattern of static errors; also: shots reproducible
+injection.n_particles = 1           # back: one particle, as before
+injection.jitter_enabled = injection.errors_enabled = False
 ```
 
-The rms values (`jitter_rms`, `errors_rms`) default to the study's, `seed` picks another
-pattern of static errors. The errors act on the beam only: the setpoints and TL2's model stay
-the design ones. Details: [`../soleil_injection/README.md`](../soleil_injection/README.md#bunch-jitter-and-errors).
+| attribute | default | what |
+|---|---|---|
+| `n_particles` | 1 | 1: the centroid; more: a Gaussian bunch matched to the beam entering TL2 |
+| `emittance` | 5e-9, 0.5e-9 | [m rad], horizontal, vertical |
+| `sigma_delta` | 0 | rms energy spread |
+| `jitter_enabled`, `jitter_rms` | off; 20 um, 2.5 urad, 2 um, 1 urad, 2e-4, 0.05 mrad | booster's beam x, x', y, y'; amplitude and roll of TL2's kickers and septa, drawn at each shot |
+| `errors_enabled`, `errors_rms` | off; 1 %, 0.2 mrad, 4.7e-4 | final triplet's gradient, quadrupoles' roll, pulsed magnets' field, drawn once from `seed` |
+| `seed` | 1 | pattern of the static errors; writing it restarts the jitter's sequence |
+| `n_injected`, `static_errors` | | read: particles injected at the last shot (not lost in TL2); the errors drawn |
+
+The errors act on the beam only: the setpoints and TL2's model stay the design ones, TL2's
+BPMs show the bunch's centroid. A shot of 1000 particles takes about 2 s with 2 turns, about
+60 s with 100 turns. No losses show up yet: the MIK, the septum's aperture and the injection
+point's geometry are still missing (#114, #77). Test: section 7. Details: [`../soleil_injection/README.md`](../soleil_injection/README.md#bunch-jitter-and-errors).
 
 Inject after a change has settled (TL2 1 to 2 s, the ring about 20 s). What moves what, in
 detail: [`../soleil_injection/README.md`](../soleil_injection/README.md).
@@ -268,6 +286,19 @@ at once and what at the next shot; it puts back what it changes):
 ```bash
 python scripts/soleil_injection/check_twin.py        # from a clone; in the image:
 apptainer exec soleil-injection-twin.sif python3 /twin/python/src/dt4acc/scripts/soleil_injection/check_twin.py
+```
+
+The bunch, jitter and errors (section 5), the same way, about a minute (it puts the settings
+back):
+
+```bash
+python scripts/soleil_injection/check_errors.py
+```
+
+Without a running twin, on a small line of its own (no SOLEIL data needed):
+
+```bash
+pytest tests/test_line_shot.py
 ```
 
 From a clone, with SOLEIL's files (`DT4ACC_LATTICE_FILE`, `DT4ACC_ACCELERATOR_SETUP_FILE`):
