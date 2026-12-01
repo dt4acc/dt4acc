@@ -116,6 +116,19 @@ caput $DT4ACC_PREFIX:<HCM supply>:Current:Setpoint 0.1
 caget $DT4ACC_PREFIX:<bpm>:SA:X
 ```
 
+### Demo: watch it live
+
+With the twin running (a second shell, the same `DT4ACC_PREFIX`; needs p4p and matplotlib):
+
+```bash
+python scripts/kit/live_plot.py      # a window, refreshed every second: orbit at the BPMs, tunes, beta functions, orbit around the ring
+python scripts/kit/live_show.py      # moves a horizontal, a vertical corrector and Q1 step by step, then puts them back
+python scripts/kit/demo_plots.py     # the same once, as a picture (kit_twin_demo.png in the data folder)
+```
+
+They read the PV names from `accelerator_setup.json` (default the data
+folder; give another as first argument) and write to the twin's supplies only.
+
 ## 5. How it works
 
 * The device database (`accelerator_setup.json`): one record per magnet with
