@@ -1,87 +1,168 @@
-# KIT storage ring (KARA) twin
+# KIT storage ring (KARA) twin: user guide
 
 KARA's storage ring as an EPICS soft IOC (Channel Access and PV Access), on
-pyAT through dt4acc-lib.
+pyAT through dt4acc-lib: its supplies, BPMs and RF named as KIT's MATLAB
+Middle Layer (MML) names them, the closed orbit, optics, tunes and turn by
+turn data computed by the model.
 
-**KIT's data are not in this repository.** The twin reads them when it starts,
-from a directory of its own, and builds everything from them: lattice, device
-database (held in memory), liaison and translation managers.
+**KIT's data are not in this repository nor in the container.** You keep them
+locally; the twin reads two files made from them.
 
-## Data
+## 1. What you need
 
-`DT4ACC_KIT_DATA_DIR` points to a directory holding what KIT's MATLAB Middle
-Layer (MML) gives:
+| what | why | where from |
+|---|---|---|
+| KIT's MML data | to make the twin's files, once | KIT: a `*savemml*.mat` file and MML's `anka_magnetconfig.m` |
+| the container (Apptainer / SingularityCE) or a Python environment with dt4acc | runs the twin | the project's container registry (`kit-twin-...` tags), or `pip install dt4acc[epics]` |
+| an EPICS client | to look at the PVs | `caget` / `pvget`, Phoebus, p4p, pyepics |
 
-| file | what the twin takes from it |
-|---|---|
-| `*savemml*.mat` (anywhere below; or `DT4ACC_KIT_MAT`) | MML's accelerator object `AO`: families, devices, channel names, setpoint ranges, lattice indices; `AD`; the AT lattice `THEMODEL` (its energy as saved) |
-| `anka_magnetconfig.m` (anywhere below, e.g. `Archiv/private/`) | per family the calibration polynomial of `anka_amp2k.m` and its sign |
+MATLAB is **not** needed: the files are made with Python.
 
-Nothing else of MML is needed to run the twin. `anka_magnetconfig.m` is
-MATLAB code: only what it says per family is read (the coefficients, the
-sign, single devices scaled by a factor); a family whose coefficients are not
-found stops the twin, nothing is guessed.
+## 2. The data folder
 
-## Run
+Default `~/Documents/dt4acc_config_data_kit` (or `DT4ACC_KIT_DATA_DIR`):
 
-```bash
-DT4ACC_KIT_DATA_DIR=~/Documents/dt4acc_config_data_kit dt4acc_kit
-DT4ACC_PREFIX= DT4ACC_KIT_DATA_DIR=... dt4acc_kit     # the machine's PV names, no prefix
+```text
+~/Documents/dt4acc_config_data_kit/
+    25_gev_savemml.mat           KIT's MML: accelerator object AO, AD, the lattice THEMODEL
+    Archiv/private/anka_magnetconfig.m     KIT's MML: the magnets' calibration (anywhere below)
+    accelerator_setup.json       the twin's device database (generated, below)
+    kit_lattice.json             the twin's lattice, pyAT JSON (generated, below)
 ```
 
-## What is controlled
+The twin needs only the two generated files. Keep them local: they are KIT's data.
 
-| MML family | twin | lattice |
-|---|---|---|
-| Q1 ... Q5 | one supply per family | quadrupoles, `PolynomB[1]` |
-| SH, SV1, SV2 | one supply per family | sextupoles, `PolynomB[2]` |
-| HCM, VCM | one supply per corrector | correctors, `KickAngle` |
-| RF | frequency | the cavities |
+### Make the twin's files
 
-Magnets are named `<family>-S<sector>-<NN>` (KIT's MML has no per magnet
-names); the lattice element at the device's `AT.ATIndex` gets that name, the
-BPMs the name of their channel.
+Once, and again whenever KIT gives new MML data:
 
-Calibration, as MML's `anka_amp2k.m`: `K = polyval(PolyCoeffs, I) / E`, E in
-GeV (a corrector: its kick [rad]); in dt4acc's terms `K * Brho =
-polyval(PolyCoeffs * 1e9 / c, I)` (dt4acc-lib's `PolynomCoefficients`,
-`polynomial_of="device"`). The current for a strength: the real root within
-MML's setpoint range, as `anka_k2amp.m`.
+```bash
+# with the container
+apptainer exec kit-twin.sif dt4acc_kit_make_files ~/Documents/dt4acc_config_data_kit
+# or from Python
+python -m dt4acc.custom_facility.kit.make_accelerator_setup ~/Documents/dt4acc_config_data_kit
+```
 
-## PVs
+You should see something like
 
-Prefixed with `DT4ACC_PREFIX` (`<P>`, default: the user name). Named as MML's
-channel names:
+```text
+wrote .../accelerator_setup.json: 108 magnets on 52 supplies, 39 BPMs, 4 cavities
+wrote .../kit_lattice.json: 426 elements, 2.4996 GeV
+```
+
+A second argument writes the files elsewhere (e.g. to give them to someone
+without the MML data). The generator reads the `.mat` file with scipy and only
+the calibration of each family out of `anka_magnetconfig.m` (its coefficients,
+sign and single devices scaled by a factor): a family whose coefficients it
+cannot find stops it, nothing is guessed.
+
+## 3. Run the twin
+
+### A. With the container
+
+```bash
+apptainer pull kit-twin.sif oras://registry.hzdr.de/hzb/digital-twins/accelerator/containers/pyat-softioc-digital-twin:<kit-twin tag>
+apptainer run kit-twin.sif                                  # files in ~/Documents/dt4acc_config_data_kit
+DT4ACC_PREFIX=KT apptainer run kit-twin.sif                 # PV prefix (default: your user name)
+apptainer run --bind /data/kit kit-twin.sif --data-dir /data/kit   # files elsewhere
+```
+
+The container sees your home; other folders need `--bind`.
+
+### B. From Python
+
+```bash
+pip install dt4acc[epics]          # or a clone: pip install -e .[epics]
+dt4acc_kit                                            # ~/Documents/dt4acc_config_data_kit
+dt4acc_kit --data-dir /data/kit                       # elsewhere
+dt4acc_kit --setup my_setup.json --lattice my_lattice.json
+```
+
+`DT4ACC_PREFIX` sets the PVs' prefix (default: the user name; empty: KIT's
+names as they are, only for a network of its own, never next to the
+machine). It ends with its IOC shell (`exit` or Ctrl-D).
+
+## 4. PVs
+
+`<P>` is `DT4ACC_PREFIX`. As MML's channel names:
 
 | PVs | what |
 |---|---|
-| `<P>:<supply>:Current:Setpoint`, `<P>:<supply>:Current:Readback` | supply current [A]; a write to `Setpoint` acts, `Readback` follows |
-| `<P>:<bpm>:SA:X`, `<P>:<bpm>:SA:Y` | closed orbit at the BPMs [mm] |
-| MML's RF channel | RF frequency in MML's hardware unit; acts |
-| MML's DCCT channel | beam current (not computed) |
+| `<P>:<supply>:Current:Setpoint`, `<P>:<supply>:Current:Readback` | supply current [A]; a write to `Setpoint` acts, `Readback` follows. One supply per quadrupole and sextupole family, one per corrector |
+| `<P>:<bpm>:SA:X`, `<P>:<bpm>:SA:Y` | closed orbit at the BPM [mm] |
+| `<P>:` + MML's RF channel | RF frequency, in MML's unit; a write acts |
+| `<P>:` + MML's DCCT channel | beam current (not computed) |
 
-Twin only: magnets (`<P>:<magnet>:Cm:set`, `Cm:rdbk`, `im:I`, `x:set`,
-`y:set`), the model (`beam:orbit:*`, `beam:twiss:*`, `survey:*`, tunes,
-`ORBITCCP:rdBpm` / `rdModel` over PVA), turn by turn data at the BPMs
-(`<P>:<bpm>:signal:tbt:X` / `Y`, `<P>:TBT:*`) and noise on the BPMs
-(`<P>:noise:bpm:*`), as the MLS and BESSY II ring twins.
+The names are in `accelerator_setup.json`: supplies `pc`, BPMs and the RF
+channel (`rf_pv`, `rf_field`).
 
-## To be confirmed by KIT
+Twin only, as the MLS and BESSY II ring twins:
 
-* SV1 and SV2: MML's lattice has one family SV; which magnets each supply
-  drives is not in MML's data. The twin assumes SV1 drives the first SV of
-  each pair, SV2 the second (`twin_setup.SPLIT_INDICES`). Both use the
-  calibration of SV (`anka_magnetconfig.m` knows no SV1 / SV2).
+| PVs | what |
+|---|---|
+| `<P>:<magnet>:Cm:set`, `Cm:rdbk`, `im:I`, `x:set`, `y:set` | one magnet: strength (K, or kick for a corrector), its readback (follows its supply), offsets [m]. Magnets are named `<family>-S<sector>-<NN>` (`Q1-S1-01`, `HCM-S3-01`) |
+| `<P>:beam:orbit:*`, `<P>:beam:twiss:*`, `<P>:survey:*` | closed orbit, optics, positions at every element |
+| `<P>:TUNEZR:flq:rdH`, `rdV` | tunes (fractional part) |
+| `<P>:<bpm>:signal:tbt:X` / `Y`, `<P>:TBT:*` | turn by turn data at the BPMs |
+| `<P>:noise:bpm:sa:*`, `<P>:noise:bpm:tbt:*` | noise on the BPMs' readings (off by default) |
+| `<P>:simulator_ring:reset`, `reinit` | the simulation's state |
 
-## Not yet
+Example (a second shell, the same `DT4ACC_PREFIX`):
 
-* the dipole supply (BEND): MML converts its current to the beam energy
-  (`bend2gev.m`), the bending angle stays; needs an energy setpoint in the twin
+```bash
+pvget $DT4ACC_PREFIX:TUNEZR:flq:rdH $DT4ACC_PREFIX:TUNEZR:flq:rdV
+# a corrector's current, look at the orbit at a BPM
+caput $DT4ACC_PREFIX:<HCM supply>:Current:Setpoint 0.1
+caget $DT4ACC_PREFIX:<bpm>:SA:X
+```
+
+## 5. How it works
+
+* The device database (`accelerator_setup.json`): one record per magnet with
+  its supply (`pc`), lattice element (`index`), MML family and device
+  (`family`, `device`), calibration (`amp2k`) and MML's setpoint range
+  (`range`); one per BPM, cavity and the beam current.
+* Calibration as MML's `anka_amp2k.m`: `K = polyval(amp2k, I) / E`, E in GeV
+  (a corrector: its kick [rad]). The current for a strength: the real root of
+  the polynomial within MML's setpoint range, as `anka_k2amp.m`.
+* The lattice (`kit_lattice.json`): MML's `THEMODEL`, each controlled magnet
+  and BPM named as the device database (MML names all magnets of a family
+  alike), the 4 cavities `RF-1` ... `RF-4` (one RF channel drives all).
+
+## 6. Check it
+
+```bash
+# without KIT's data: a small ring of the tests' own
+python -m pytest tests/kit
+# with KIT's data: the files, calibration as anka_amp2k, design currents within MML's ranges, PVs
+DT4ACC_KIT_MML_DIR=~/Documents/dt4acc_config_data_kit python -m pytest tests/kit
+# the container
+apptainer test kit-twin.sif
+```
+
+Against MML itself (MATLAB with KIT's MML; `dt4acc_agent`'s
+`kit_twin_oracle.m`), a running twin: `scripts/kit/check_against_mml.py`
+compares the design currents, the conversion over MML's setpoint ranges, the
+orbit change of a corrector step and the tunes (with Q1 + 1 A).
+
+What it found:
+
+* currents, strengths: as MML's to 2e-8 (relative): MML divides by the beam's
+  energy, dt4acc by its momentum (Brho); the difference is (m c^2 / E)^2 / 2
+  at 2.5 GeV. Correctors: exactly
+* MML forces K to 0 near 0 A and to its sign; the twin does not (below)
+
+## 7. Limits, to be confirmed by KIT
+
+* **SV1 and SV2**: MML's lattice has one family SV of 16 magnets; which 8 each
+  supply drives is not in MML's data. The twin assumes SV1 drives the first SV
+  of each pair, SV2 the second. Both use SV's calibration: KIT's
+  `anka_magnetconfig.m` knows no SV1 / SV2 (MML's own `anka_amp2k` fails for
+  them: "Unknown family").
+* **the dipole supply (BEND)** is not controlled: MML converts its current to
+  the beam energy (`bend2gev.m`), the bending angle stays. The twin runs at
+  the lattice's energy.
 * MML forces K to its sign (`physicsSign`) and to 0 below 1 uA of a unipolar
-  supply; the twin uses the polynomial as it is
-* the machine's names of the turn by turn (`TT:WFX`), tune and
-  orbit check PVs
-
-Tests: `tests/kit/test_kit_twin.py`: on a small ring of their own always; on
-KIT's data (calibration as `anka_amp2k.m`, design currents within MML's
-setpoint ranges, PV names, optics) with `DT4ACC_KIT_DATA_DIR` set.
+  supply; the twin uses the polynomial as it is (a quadrupole at 0 A: a small
+  K of the polynomial's offset, MML: 0).
+* turn by turn (`TT:WFX`), tune and orbit check PVs: the twin's names, not yet KIT's.

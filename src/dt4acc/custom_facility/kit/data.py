@@ -1,7 +1,8 @@
-"""KIT's own data, read when the twin starts: nothing of it is in this repository
+"""KIT's MATLAB Middle Layer (MML) data, read by the generator of the twin's
+files (:mod:`.make_accelerator_setup`): nothing of it is in this repository,
+and MATLAB is not needed
 
-The data directory (``DT4ACC_KIT_DATA_DIR``) holds what KIT's MATLAB Middle
-Layer (MML) gives:
+KIT's MML directory (``DT4ACC_KIT_MML_DIR``) holds:
 
 * a ``savemml`` file (``*savemml*.mat``): MML's accelerator object ``AO``
   (families, devices, channel names, ranges, lattice indices), ``AD`` and the
@@ -28,8 +29,8 @@ import at
 import numpy as np
 import scipy.io as sio
 
-#: environment variable: KIT's data directory
-DATA_DIR_ENV = "DT4ACC_KIT_DATA_DIR"
+#: environment variable: KIT's MML directory
+MML_DIR_ENV = "DT4ACC_KIT_MML_DIR"
 #: MML's savemml file
 MAT_PATTERN = "*savemml*.mat"
 #: MML's magnet calibration
@@ -38,14 +39,15 @@ MAGNETCONFIG = "anka_magnetconfig.m"
 LATTICE_KEYS = ("THEMODEL", "THERING")
 
 
-def data_dir(path: "str | Path | None" = None) -> Path:
-    """KIT's data directory: ``path``, else ``DT4ACC_KIT_DATA_DIR``"""
-    path = path or os.environ.get(DATA_DIR_ENV)
+def mml_dir(path: "str | Path | None" = None) -> Path:
+    """KIT's MML directory: ``path``, else ``DT4ACC_KIT_MML_DIR``"""
+    path = path or os.environ.get(MML_DIR_ENV)
     if not path:
-        raise FileNotFoundError(f"KIT's data directory: set {DATA_DIR_ENV} (KIT's data are not in the repository)")
+        raise FileNotFoundError(f"KIT's MML directory: give it or set {MML_DIR_ENV} (KIT's data are not in the "
+                                "repository)")
     path = Path(path).expanduser()
     if not path.is_dir():
-        raise FileNotFoundError(f"KIT's data directory {path} ({DATA_DIR_ENV}): no such directory")
+        raise FileNotFoundError(f"KIT's MML directory {path}: no such directory")
     return path
 
 
@@ -142,7 +144,7 @@ class KitData:
 
 
 def load(path: "str | Path | None" = None) -> KitData:
-    root = data_dir(path)
+    root = mml_dir(path)
     mat = Path(os.environ["DT4ACC_KIT_MAT"]) if os.environ.get("DT4ACC_KIT_MAT") else find_file(root, MAT_PATTERN)
     config = find_file(root, MAGNETCONFIG)
     content = load_mat(mat)
@@ -183,5 +185,5 @@ def setpoint_range(ao: dict, family: str) -> Optional[Tuple[float, float]]:
     return lo, hi
 
 
-__all__ = ["DATA_DIR_ENV", "FamilyCalibration", "KitData", "at_indices", "channel_names", "data_dir",
+__all__ = ["MML_DIR_ENV", "FamilyCalibration", "KitData", "at_indices", "channel_names", "mml_dir",
            "device_list", "load", "load_lattice", "parse_magnetconfig", "setpoint_range"]

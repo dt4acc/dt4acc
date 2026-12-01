@@ -1,8 +1,12 @@
 """KIT storage ring (KARA) twin: EPICS soft IOC (CA and PVA)
 
-Built when it starts from KIT's own data (``DT4ACC_KIT_DATA_DIR``, see
-:mod:`.data`); the PVs are named as MML's channel names (``<P>`` is
-``DT4ACC_PREFIX``, default: the user name; empty: the machine's names):
+    dt4acc_kit [--data-dir DIR] [--setup accelerator_setup.json] [--lattice kit_lattice.json]
+
+Built when it starts from its two files in the data directory
+(``DT4ACC_KIT_DATA_DIR``, default ``~/Documents/dt4acc_config_data_kit``),
+made from KIT's MML data by :mod:`.make_accelerator_setup`. The PVs are
+named as MML's channel names (``<P>`` is ``DT4ACC_PREFIX``, default: the
+user name; empty: the machine's names):
 
 * supplies: ``<P>:<supply>:Current:Setpoint`` (acts), ``<P>:<supply>:Current:Readback`` [A]
 * BPMs: ``<P>:<bpm>:SA:X``, ``<P>:<bpm>:SA:Y`` [mm]
@@ -14,6 +18,7 @@ Built when it starts from KIT's own data (``DT4ACC_KIT_DATA_DIR``, see
   BPMs (``<P>:<bpm>:signal:tbt:X``, ``signal:tbt:Y`` [mm]; ``<P>:TBT:*``, as
   the BESSY II ring twin)
 """
+import argparse
 import asyncio
 import getpass
 import logging
@@ -78,7 +83,7 @@ def make_controller(backend, view, setup: KitTwinSetup, name="kit") -> Controlle
 
 async def initialise_pvs(builder, controller: ControllerInterface, setup: KitTwinSetup) -> Dict[ReadCommand, Any]:
     """PVs of the KIT ring; the names are the twin's interface (``tests/kit/test_kit_twin.py``)"""
-    # the supplies' and magnets' PVs are made from the device database, held in memory
+    # the supplies' and magnets' PVs are made from the device database
     configure_data(setup.records)
     n_elements = len(setup.lattice) + 1
     rf_name, rf_field, _ = setup.rf
@@ -107,8 +112,18 @@ def initialise_turn_by_turn_pvs(
     return TurnByTurnPVs(RingTurnByTurn(backend, setup.bpms), builder=builder, noise=noise)
 
 
-async def main():
-    setup = load_setup()
+def parse_args(argv=None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="KIT storage ring (KARA) twin: EPICS soft IOC")
+    parser.add_argument("--data-dir", default=None,
+                        help="the twin's data directory (DT4ACC_KIT_DATA_DIR, default ~/Documents/dt4acc_config_data_kit)")
+    parser.add_argument("--setup", default=None, help="the device database (default: <data dir>/accelerator_setup.json)")
+    parser.add_argument("--lattice", default=None, help="the lattice (default: <data dir>/kit_lattice.json)")
+    return parser.parse_args(argv)
+
+
+async def main(args: Optional[argparse.Namespace] = None):
+    args = args or parse_args([])
+    setup = load_setup(args.data_dir, setup_file=args.setup, lattice_file=args.lattice)
     ring = setup.lattice
     backend = SimulatorBackend(name="KIT_on_PyAT", acc=PyATAcceleratorSimulator(at_lattice=ring))
     prefix = os.environ.get("DT4ACC_PREFIX", getpass.getuser())
@@ -135,13 +150,13 @@ async def main():
     builder.LoadDatabase()
     softioc.iocInit(dispatcher)
     logger.warning("KIT twin: %d elements, %d supplies, %d BPMs, prefix %s", len(ring),
-                   len({r["pc"] for r in setup.records}), len(setup.bpms), prefix)
+                   len({r["pc"] for r in setup.magnets}), len(setup.bpms), prefix)
     softioc.interactive_ioc(globals())
 
 
 def run():
     """console script: the twin runs until its IOC shell ends"""
-    asyncio.run(main())
+    asyncio.run(main(parse_args()))
 
 
 if __name__ == "__main__":
