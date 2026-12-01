@@ -22,6 +22,13 @@ def configure_data_file(path: "str | Path") -> None:
     _DATA = None
 
 
+def configure_data(records: List[Dict[str, Any]]) -> None:
+    """the device database given in memory instead of a file: built at start
+    from a facility's own data, which stays outside the repository"""
+    global _DATA
+    _DATA = list(records)
+
+
 def get_data_file() -> Path:
     return _DATA_FILE
 
