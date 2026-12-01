@@ -109,6 +109,23 @@ def test_soleil_inject_tracks_the_shot_from_its_start(soleil_service):
         soleil_service.inject([0.0] * 5, 16)
 
 
+def test_soleil_inject_a_bunch(soleil_service):
+    """a bunch, one particle after the other: tracked together, the BPMs see their
+    centroid, the sum the particles left; offset: of the centroid"""
+    co = soleil_service.tbt.closed_orbit()
+    spread = np.array([[1e-5, 0, 0, 0, 0, 0], [-1e-5, 0, 0, 0, 0, 0], [0, 0, 1e-5, 0, 0, 0], [0, 0, -1e-5, 0, 0, 0]])
+    lost = np.array([[5e-2, 0, 0, 0, 0, 0]])  # far outside the acceptance
+    particles = co + np.vstack([spread, lost])
+    summary = soleil_service.inject(list(particles.ravel()), 4)
+    np.testing.assert_allclose(summary["offset"], particles.mean(axis=0) - co, atol=1e-15)
+    assert summary["survived"][-1] == 4, "the far particle is lost"
+    xy = np.asarray(soleil_service.at(summary["bpm_ids"][0]))
+    assert len(xy) == 3 * 4 and xy[-1] == 4, "x, y, then the particles there: 4 at the last turn"
+    for values in ([0.0] * 7, [float("nan")] * 6, []):
+        with pytest.raises(ValueError):
+            soleil_service.inject(values, 4)
+
+
 def test_follower_on_demand_tracks_only_shots(soleil_service):
     news = []
     arrived = threading.Event()

@@ -217,6 +217,58 @@ class SyncMexecProxy:
 
         return asyncio.run_coroutine_threadsafe(_exit(), self.service_loop).result(timeout=30)
 
+    def _line_shot(self):
+        """the shots of a transfer line (:mod:`dt4acc.core.bl.line_shot`), created on first use"""
+        if getattr(self, "_shots", None) is None:
+            from dt4acc.core.bl.line_shot import LineShot
+            self._shots = LineShot()
+            self._last_shot = None
+        return self._shots
+
+    def sync_line_shot_configure(self, settings: dict) -> None:
+        """A transfer line: the settings of its shots (bunch, jitter, errors, elements,
+        jitter_seed; :meth:`LineShot.configure`). Act at the next ``Fire``."""
+        async def _configure():
+            self._line_shot().configure(**settings)
+
+        asyncio.run_coroutine_threadsafe(_configure(), self.service_loop).result(timeout=30)
+
+    def sync_line_shot_static_errors(self) -> dict:
+        """A transfer line: its static errors now (per kind, element -> value)"""
+        async def _errors():
+            return self._line_shot().static_errors(self.mexec.backend.acc.acc)
+
+        return asyncio.run_coroutine_threadsafe(_errors(), self.service_loop).result(timeout=30)
+
+    def sync_line_fire(self) -> list:
+        """A transfer line: a shot passes, [x, y] of its centroid at every element as
+        :meth:`sync_trajectory`. Without bunch, jitter and errors (the default) that
+        trajectory itself; else the bunch tracked through the line with the errors of
+        this shot, its particles leaving the line kept for :meth:`sync_line_shot_exit`"""
+        shots = self._line_shot()
+        if shots.is_trivial:
+            self._last_shot = None
+            return self.sync_trajectory()
+
+        async def _fire():
+            acc = self.mexec.backend.acc
+            return shots.fire(acc.acc, acc.twiss_in)
+
+        result = asyncio.run_coroutine_threadsafe(_fire(), self.service_loop).result(timeout=TBT_TIMEOUT_S)
+        self._last_shot = result
+        # as the optics: each element's entrance and the end of the line
+        n = len(self.mexec.backend.get_element_uids())
+        return [[float(v) for v in result.x[:n]], [float(v) for v in result.y[:n]]]
+
+    def sync_line_shot_exit(self) -> list:
+        """A transfer line: the particles leaving it at the last shot, flat (x, px, y, py,
+        delta, ct per particle; NaN: lost in the line); without bunch, jitter and errors
+        the centroid leaving it now (:meth:`sync_line_exit`)"""
+        self._line_shot()
+        if self._last_shot is None:
+            return self.sync_line_exit()
+        return [float(v) for v in self._last_shot.exit.ravel()]
+
     def sync_trajectory(self) -> list:
         """[x, y] at every element, as the simulator device's ``orbit_x`` / ``orbit_y``
         (a line: its trajectory), computed now if the lattice changed; [[], []] without

@@ -123,8 +123,51 @@ lists are in the `accelerator_setup.json` of each twin (`name`: the magnet, `pc`
 | `n_turns` | turns tracked in the ring, writable (default 2); acts at the next shot |
 | `line_exit` | centroid leaving TL2 at the last shot, line frame |
 | `injected` | the same in the ring's frame: `line_exit` + `geometry` |
+| `n_injected` | particles injected at the last shot (those not lost in TL2) |
 | `survived` | particles still there after each turn |
 | `count` | shots computed so far |
+| `n_particles` | particles of a shot, writable: 1 (default) the centroid, more a Gaussian bunch |
+| `emittance` | of the bunch entering TL2 [m rad], horizontal, vertical (default 5e-9, 0.5e-9) |
+| `sigma_delta` | rms energy spread of the bunch (default 0) |
+| `jitter_enabled`, `jitter_rms` | shot to shot jitter, off by default; rms: booster's beam x [m], x' [rad], y [m], y' [rad], pulsed magnets' amplitude [1] and roll [rad] |
+| `errors_enabled`, `errors_rms` | static errors of TL2, off by default; rms: gradient of the final triplet [1], roll of the quadrupoles [rad], field of the pulsed magnets [1] |
+| `seed` | pattern of the static errors; writing it restarts the jitter's random sequence |
+| `static_errors` | the static errors now, per kind and element (JSON) |
+
+### Bunch, jitter and errors
+
+As SOLEIL's injection loss study (S. Habet et al., IPAC'26, WEP5008, Table 1; #114). The
+defaults of the rms values are that study's; all act at the next shot:
+
+| | rms (default) | on |
+|---|---|---|
+| booster's extracted beam (jitter) | x 20 um, x' 2.5 urad, y 2 um, y' 1 urad | the bunch entering TL2 |
+| pulsed magnets' amplitude (jitter) | 2e-4 | each of TL2's kickers and septa |
+| pulsed magnets' roll (jitter) | 0.05 mrad | the same |
+| final triplet's gradient (static) | 1 % | `QP.10` ... `QP.12` (family `Q10` ... `Q12`; to be confirmed by SOLEIL) |
+| quadrupoles' roll (static) | 0.2 mrad | all of TL2's quadrupoles |
+| pulsed magnets' field (static) | 4.7e-4 | each of TL2's kickers and septa |
+
+* The bunch is tracked through TL2 once per shot; TL2's BPMs show its centroid. Particles
+  lost in TL2 are not injected (`n_injected`); the ring's `SumDDC` / `SumTDP` count those
+  left turn after turn.
+* The errors act on the beam only: the magnets' setpoints and TL2's model (`orbit_*`, optics)
+  stay the design ones, as the operators see them at the machine.
+* A shot of 1000 particles takes about 2 s with 2 turns, about 60 s with 100 turns (z3):
+  the ring's time grows with particles times `n_turns`.
+* Not yet: the MIK (#77), errors of the ring, the injection working point (`geometry`).
+* Test: `TANGO_HOST=H:P python scripts/soleil_injection/check_errors.py` against a running
+  twin (about a minute, puts the settings back); `pytest tests/test_line_shot.py` without one.
+
+```python
+injection.n_particles = 1000
+injection.jitter_enabled = True
+injection.errors_enabled = True
+injection.errors_rms = [0.05, 0.2e-3, 4.7e-4]   # e.g. 5 % on the final triplet
+injection.seed = 3                              # another error pattern
+injection.Inject()
+print(injection.n_injected, injection.survived[-1])
+```
 
 ## What moves what
 
@@ -139,6 +182,7 @@ they are when fired; the ring's closed orbit needs its settling time first).
 | TL2 quadrupole, e.g. `LT2/EM-QP/QP.12`, `magnetic_strength` | TL2's `beta_*`, `alpha_*`, `nu_*` | `line_exit` and what follows only if the beam is off centre in it | the ring |
 | `geometry` | | `injected`, `tbt_start`, `XPosDDC` / `YPosDDC` | TL2 |
 | `n_turns` | | length of `XPosDDC` / `YPosDDC`, `survived` | |
+| `n_particles`, `emittance`, `sigma_delta`, `jitter_*`, `errors_*`, `seed` | | TL2's BPMs, `line_exit`, `injected`, `n_injected`, the ring's turn by turn data and sums | TL2's model and optics, the setpoints |
 | ring steerer, e.g. `AN01-AR/EM-COR/SHF.01-CDLH.01` | ring's `orbit_*`, `XPosSA` | turn by turn data around the new closed orbit | TL2, `line_exit`, `injected` |
 | ring quadrupole, e.g. `AN01-AR/EM-QP/QF01.01` | ring's optics, tunes | `XPosDDC` / `YPosDDC`, if the injected beam is off the closed orbit (steer it, or set `geometry`, to see its oscillation change) | TL2, `line_exit`, `injected` |
 | TL2 or ring bends, kickers, septa | nothing: not controlled, writes are refused (as the ring on its own) | | |
