@@ -71,17 +71,15 @@ The container sees your home; other folders need `--bind`.
 
 ### B. From Python
 
-> **Not released yet.** The KIT twin is not in a PyPI release: `pip install
-> dt4acc` gives an older dt4acc (0.9.1) without it, and dt4acc-lib 0.9.0 on
-> PyPI lacks what the twin needs (turn by turn stops). Until both are
-> released, clone the two repositories and install them, the lib first.
+> **Not released yet.** The KIT twin is not in a PyPI release of dt4acc:
+> `pip install dt4acc` gives an older dt4acc (0.9.1) without it. Clone dt4acc
+> and install it; pip takes the library it needs, dt4acc-lib 2.0.0a1 or
+> later, from PyPI.
 
 ```bash
-git clone -b dev/main https://github.com/dt4acc/dt4acc-lib.git
 git clone -b dev/main https://github.com/dt4acc/dt4acc.git   # until the KIT twin is merged: -b dev/feature/kit-twin
 python -m venv venv-kit
 source venv-kit/bin/activate
-pip install -e ./dt4acc-lib
 pip install -e "./dt4acc[epics,kit]"
 ```
 
