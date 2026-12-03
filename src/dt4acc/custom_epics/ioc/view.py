@@ -322,6 +322,24 @@ class View(ViewInterface):
         raise KeyError("no master clock record (master_clock:freq or master_clock:reference_frequency)")
 
     def update_tune(self, var: ReadCommand, pkg):
+        """Sets the tunes from the twiss, then counts ``TUNEZR:count`` up
+
+        The count goes up once per computation, also when it gave no
+        tunes (NaN): a client that changed a magnet waits for it to move,
+        then reads the tunes, the orbit and the optics of that change.
+        """
+        try:
+            self._set_tunes(var, pkg)
+        finally:
+            self._count_up(ReadCommand(id="tune", property="count"))
+
+    def _count_up(self, var: ReadCommand):
+        """the counter ``var`` one up, if this twin serves it"""
+        rec = self.process_variables.get(var)
+        if rec is not None:
+            rec.set((rec.get() or 0) + 1)
+
+    def _set_tunes(self, var: ReadCommand, pkg):
         assert (
             var.id == "twiss"
         ), f"Only prepared to extract tune from 'twiss' but got {var}"
