@@ -541,4 +541,4 @@ noise is switched on (section 3, `noise:bpm:*`).
 * PVs: [ring](pv_list.md), [transfer line](../bessytl/pv_list.md), [injection](../bessyii_injection/pv_list.md)
 * how it is built, and the physics: [injection twin](../bessyii_injection/README.md), [transfer line](../bessytl/README.md)
 * ring lattice and its source: [input data](resources/storage_ring/input/README.md)
-* V2.0 status: [docs/notes/v2_status.md](../../../../docs/notes/v2_status.md)
+* V2.0 status: [docs/notes/v2_status.md](https://github.com/dt4acc/dt4acc/blob/dev/main/docs/notes/v2_status.md)
