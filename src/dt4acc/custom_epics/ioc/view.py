@@ -3,6 +3,11 @@ import math
 from typing import Dict, Optional, Sequence
 
 import numpy as np
+# softioc.builder must be imported before softioc.pythonSoftIoc: its
+# module-level InitialiseDbd() / LoadDbdFile() publish the base record
+# types into epicsdbbuilder.records, which pythonSoftIoc reads at import
+# time (see pv_setup.py).
+from softioc import builder  # noqa: F401
 from softioc import pythonSoftIoc
 
 from dt4acc.core.bl.noise import GaussianAdditiveNoise
