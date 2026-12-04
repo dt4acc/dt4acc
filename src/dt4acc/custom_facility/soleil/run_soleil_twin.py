@@ -7,7 +7,11 @@ Launch script for the SOLEIL digital twin TANGO server.
 
 Usage
 -----
-    python scripts/soleil/run_maxiv_twin.py [--lattice PATH] [--port PORT]
+    dt4acc_soleil [--lattice PATH | --mode NAME [--modes FILE]] [--port PORT]
+    dt4acc_soleil --list-modes
+
+An operation mode (#81, :mod:`dt4acc.core.bl.operation_modes`) names a
+lattice of a known set; to change the mode, start the twin again.
 
 All SOLEIL-specific configuration is set here before handing off to the
 generic server_manager. The server_manager itself has no hardcoded paths.
@@ -44,7 +48,7 @@ from pathlib import Path
 
 
 from dt4acc.custom_facility.soleil.utils.command_line_interface import display_setup_from_args, parse_args
-from dt4acc.core.bl import handle_lattice
+from dt4acc.core.bl import handle_lattice, operation_modes
 from dt4acc.custom_facility.model import at_integrated_strength
 from dt4acc.custom_tango.ioc import mexec_config, mexec_server_for_physics_engine
 from dt4acc.custom_tango.ioc import server_manager
@@ -86,6 +90,8 @@ def main():
     display_setup_from_args(args)
     os.environ["TANGO_HOST"] = args.tango_host
     os.environ["DT4ACC_LATTICE_FILE"] = str(args.lattice)
+    # the operation mode (#81), shown by the ring simulator device
+    os.environ[operation_modes.MODE_ENV] = args.operation_mode.name if args.operation_mode else ""
     os.environ["DT4ACC_LOAD_MANAGERS"] = (
         "dt4acc.custom_facility.soleil.liasion_translator_setup:load_managers"
     )

@@ -12,6 +12,7 @@ serve each BPM's share.
 """
 
 import asyncio
+import os
 from typing import Tuple
 
 import numpy as np
@@ -19,6 +20,7 @@ from tango import DevState, DevFailed, DevDouble, DevString
 from tango.server import Device, attribute, command, AttrDataFormat, device_property, AttrWriteType
 
 from dt4acc.config.data.querries import get_rf_cavity_uuids
+from dt4acc.core.bl.operation_modes import current_operation_mode
 from dt4acc.core.bl.shared_event_loop import get_shared_event_loop
 from dt4acc_lib.interfaces.backend.calculation_states import CalculationStates
 from dt4acc_lib.model.utils.command import Command, BehaviourOnError, ReadCommand
@@ -194,6 +196,16 @@ class RingSimulatorDevice(Device, AsyncMixin):
 
     @attribute(dtype=DevDouble, label="Vertical chromaticity")
     def xi_y(self): return self._xi_y
+
+    # Operation mode (#81): chosen when the twin starts; to change it, start again
+    @attribute(dtype=DevString, label="Operation mode",
+               description="the operation mode the twin was started with; empty: a lattice file alone")
+    def operation_mode(self):
+        return current_operation_mode()
+
+    @attribute(dtype=DevString, label="Lattice file", description="the lattice the twin was started with")
+    def lattice_file(self):
+        return os.environ.get("DT4ACC_LATTICE_FILE", "")
 
     # Master clock
     @attribute(dtype=DevDouble, access=AttrWriteType.READ_WRITE,
