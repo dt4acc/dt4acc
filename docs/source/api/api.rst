@@ -6,5 +6,7 @@ Application Programming Interface
    :caption: Contents:
 
    core.rst
+   config.rst
    custom_epics.rst
    custom_tango.rst
+   lib.rst

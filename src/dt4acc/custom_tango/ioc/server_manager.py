@@ -6,24 +6,26 @@ server_manager.py
 Process topology
 ----------------
 
-  Main process (this file)
-  │
-  ├── MexecService (mp.Process, daemon)
-  │     One process owns the pyAT lattice and the
-  │     TranslatingCommandExecutionEngine (mexec).
-  │     Exposes a SyncMexecProxy via multiprocessing.managers TCP socket.
-  │     The asyncio event loop inside this process runs forever so that
-  │     backend state-machine transitions fire correctly between calls.
-  │
-  ├── TangoServerProcess × N  (one per domain/family from tango_device_setup)
-  │     Each spawned by single_server.main_loop().
-  │     Connects to MexecService and gets a SyncMexecProxy.
-  │     single_server injects an AsyncMexecAdapter into the process so that
-  │     TangoController and device write-handlers can call await mexec.set()/trigger_read().
-  │
-  └── magnet-heartbeat-thread
-        Periodically writes to one magnet to keep calculations firing
-        and verify the system is alive end-to-end.
+.. code-block:: text
+
+    Main process (this file)
+    │
+    ├── MexecService (mp.Process, daemon)
+    │     One process owns the pyAT lattice and the
+    │     TranslatingCommandExecutionEngine (mexec).
+    │     Exposes a SyncMexecProxy via multiprocessing.managers TCP socket.
+    │     The asyncio event loop inside this process runs forever so that
+    │     backend state-machine transitions fire correctly between calls.
+    │
+    ├── TangoServerProcess × N  (one per domain/family from tango_device_setup)
+    │     Each spawned by single_server.main_loop().
+    │     Connects to MexecService and gets a SyncMexecProxy.
+    │     single_server injects an AsyncMexecAdapter into the process so that
+    │     TangoController and device write-handlers can call await mexec.set()/trigger_read().
+    │
+    └── magnet-heartbeat-thread
+          Periodically writes to one magnet to keep calculations firing
+          and verify the system is alive end-to-end.
 """
 
 import itertools

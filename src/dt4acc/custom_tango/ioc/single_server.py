@@ -59,6 +59,9 @@ class AsyncMexecAdapter:
     """
     Wraps the synchronous multiprocessing proxy (SyncMexecProxy) and exposes
     the async interface that TangoController expects:
+
+    .. code-block:: python
+
         await mexec.set([cmd])
         await mexec.trigger_read([rcmd, ...])
 
