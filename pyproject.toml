@@ -37,7 +37,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/dt4acc/dt4acc"
-Documentation = "https://github.com/dt4acc/dt4acc"
+Documentation = "https://dt4acc.github.io/dt4acc/"
 Repository = "https://github.com/dt4acc/dt4acc.git"
 
 [project.optional-dependencies]
