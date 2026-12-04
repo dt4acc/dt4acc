@@ -13,16 +13,19 @@
 # import os
 # import sys
 # sys.path.insert(0, os.path.abspath('.'))
-import sphinx_rtd_theme
-
 # -- Project information -----------------------------------------------------
 
 project = 'dt4acc'
 copyright = '2026, Helmholtz Zentrum Berlin'
-author = 'Waheedullah Sulaiman Khail, Pierre Schnizer'
+author = 'Waheedullah Sulaiman Khail, Pierre Schnizer, Guillaume Pichon'
 
-# The full version, including alpha/beta/rc tags
-release = '0.3.0'
+# The full version, read from the installed package (the CI build installs
+# dt4acc, so importlib.metadata sees it); fallback for read-only checkouts.
+try:
+    from importlib.metadata import version as _pkg_version
+    release = _pkg_version('dt4acc')
+except Exception:  # pragma: no cover
+    release = 'unknown'
 
 
 # -- General configuration ---------------------------------------------------
@@ -44,7 +47,8 @@ extensions = [
   "sphinx_design",
    "numpydoc",
 ]
-autosummary_generate = True
+autosummary_generate = False
+numpydoc_show_class_members = False
 
 # Napoleon settings
 napoleon_google_docstring = True
@@ -66,9 +70,6 @@ autodoc_default_options = {
     "show-inheritance": True,
 }
 
-# Add any paths that contain templates here, relative to this directory.
-templates_path = ['_templates']
-
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
@@ -87,9 +88,7 @@ todo_include_todos = True
 # a list of builtin themes.
 #
 # html_theme = 'alabaster'
-html_theme = 'sphinx_rtd_theme'
 html_theme = "furo"
-# html_theme_path = [sphinx_rtd_theme.get_html_theme_path()]
 
 intersphinx_mapping = {
     #'python': ('https://docs.python.org/3.6', None),
@@ -97,12 +96,3 @@ intersphinx_mapping = {
     'scipy': ('http://docs.scipy.org/doc/scipy/reference/', None),
     # 'lat2db': ('http://docs.scipy.org/doc/scipy/reference/', None),
 }
-
-
-
-
-
-# Add any paths that contain custom static files (such as style sheets) here,
-# relative to this directory. They are copied after the builtin static files,
-# so a file named "default.css" will overwrite the builtin "default.css".
-html_static_path = ['_static']
