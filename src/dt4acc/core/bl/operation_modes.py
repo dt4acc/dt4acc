@@ -1,0 +1,102 @@
+"""Operation modes: a known set of lattices, one chosen when the twin starts (#81)
+
+A mode stands for a way the machine is run: a working point, corrections,
+chromaticity, an error set for a study. Changing it on the machine means
+killing the beam and cycling the magnets, so here the twin is started again
+with the other mode. The settings are then the new lattice's values.
+
+The modes are listed in a YAML (or JSON) file, kept with the facility's data::
+
+    default: nominal
+    modes:
+      nominal:
+        lattice: ring_nominal.m
+        description: the nominal working point
+      low_chroma:
+        lattice: ring_low_chroma.m
+        description: chromaticity lowered for the studies
+
+A relative ``lattice`` is found next to the modes file.
+
+Environment variables, read by the twin's processes:
+
+* ``DT4ACC_OPERATION_MODES``: the modes file
+* ``DT4ACC_OPERATION_MODE``: the mode the twin runs, set by the launcher
+"""
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, Optional
+
+import yaml
+
+MODES_FILE_ENV = "DT4ACC_OPERATION_MODES"
+MODE_ENV = "DT4ACC_OPERATION_MODE"
+
+
+@dataclass(frozen=True)
+class OperationMode:
+    name: str
+    lattice: Path
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class OperationModes:
+    """the modes of a modes file; ``default``: the mode taken when none is asked for"""
+    modes: Dict[str, OperationMode]
+    default: Optional[str] = None
+
+    def select(self, name: Optional[str] = None) -> OperationMode:
+        """the mode ``name``, else the default one; a name not in the file is refused,
+        the message lists the known ones"""
+        name = name or self.default
+        if name is None:
+            raise ValueError(f"no operation mode asked for and no default; known: {self.names()}")
+        try:
+            return self.modes[name]
+        except KeyError:
+            raise ValueError(f"unknown operation mode {name!r}; known: {self.names()}") from None
+
+    def names(self) -> list:
+        return list(self.modes)
+
+    def describe(self) -> str:
+        """one line per mode, the default marked"""
+        lines = []
+        for mode in self.modes.values():
+            mark = " (default)" if mode.name == self.default else ""
+            text = f": {mode.description}" if mode.description else ""
+            lines.append(f"{mode.name}{mark}{text} [{mode.lattice}]")
+        return "\n".join(lines)
+
+
+def load_operation_modes(path: Path) -> OperationModes:
+    """the modes listed in ``path`` (YAML or JSON)"""
+    path = Path(path)
+    text = path.read_text()
+    data = json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
+    if not isinstance(data, dict) or not isinstance(data.get("modes"), dict) or not data["modes"]:
+        raise ValueError(f"{path}: expected a 'modes' mapping with at least one mode")
+
+    modes = {}
+    for name, entry in data["modes"].items():
+        if isinstance(entry, str):
+            entry = {"lattice": entry}
+        if not isinstance(entry, dict) or "lattice" not in entry:
+            raise ValueError(f"{path}: mode {name!r} has no lattice")
+        lattice = Path(entry["lattice"]).expanduser()
+        if not lattice.is_absolute():
+            lattice = path.parent / lattice
+        modes[str(name)] = OperationMode(str(name), lattice, str(entry.get("description", "")))
+
+    default = data.get("default")
+    if default is not None and str(default) not in modes:
+        raise ValueError(f"{path}: default mode {default!r} is not one of {list(modes)}")
+    return OperationModes(modes, None if default is None else str(default))
+
+
+def current_operation_mode() -> str:
+    """the mode the twin runs ('' when started from a lattice file alone)"""
+    return os.environ.get(MODE_ENV, "")

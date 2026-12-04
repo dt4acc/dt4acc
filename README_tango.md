@@ -205,6 +205,45 @@ This is useful after a measurement campaign to confirm the current lattice state
 
 ---
 
+## Operation modes
+
+An operation mode is a lattice from a known set: a working point, corrections,
+chromaticity, or an error set for a study. On the machine a mode change means
+killing the beam and cycling the magnets, so here you start the twin again
+with the other mode. The settings are then the new lattice's values.
+
+List the modes in a YAML file, next to the facility's data
+(default `~/Documents/dt4acc_config_data/soleil_operation_modes.yaml`):
+
+```yaml
+default: nominal
+modes:
+  nominal:
+    lattice: SOLEIL_II_V3635_STAB_SYM1_SB3_MULT7_4SX60_V001_Nomenclature.m
+    description: the nominal working point
+  errors_seed_1:
+    lattice: errors/SOLEIL_II_seed_1.m
+    description: field errors and misalignments, seed 1
+```
+
+A relative `lattice` is found next to the modes file.
+
+```bash
+dt4acc_soleil --list-modes                    # the modes, the default marked
+dt4acc_soleil --mode errors_seed_1            # start with that mode's lattice
+dt4acc_soleil --modes /path/modes.yaml --mode nominal
+```
+
+`--mode` and `--lattice` do not go together. Without `--mode` the twin starts
+from `--lattice` as before. The ring simulator device shows what it runs:
+`operation_mode` (empty when started from a lattice file alone) and
+`lattice_file`.
+
+Insertion devices, switched on and off while the twin runs, are not a mode;
+they come with AT's new insertion device interface (#81, #86).
+
+---
+
 ## Environment variables
 
 | Variable | Default | Description |
@@ -213,6 +252,7 @@ This is useful after a measurement campaign to confirm the current lattice state
 | `DT4ACC_LATTICE_FILE` | `~/Documents/dt4acc_soleil_twin_data/SOLEIL_II_...m` | AT lattice file path |
 | `DT4ACC_TANGO_HOST` | `localhost:10000` | Overrides `--tango-host` |
 | `DT4ACC_VIEW` | `design` | Command view (`design` or `device`) |
+| `DT4ACC_OPERATION_MODES` | `~/Documents/dt4acc_config_data/soleil_operation_modes.yaml` | Operation modes file (`--modes`) |
 
 ---
 
