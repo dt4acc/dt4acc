@@ -8,6 +8,7 @@ Subpackages
 .. toctree::
    :maxdepth: 4
 
+   custom_epics.data
    custom_epics.ioc
 
 Module contents

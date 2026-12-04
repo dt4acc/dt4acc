@@ -8,4 +8,4 @@ dt4acc core
    core.model.rst
    core.interfaces.rst
    core.bl.rst
-..   core.utils.rst
+   core.utils.rst
