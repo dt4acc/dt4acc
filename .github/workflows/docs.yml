@@ -3,11 +3,17 @@ name: sphinx-docs
 on:
   push:
     branches:
-      - main
+      - dev/main
   pull_request:
 
+# Standard for GitHub Pages workflows: serialize deploys so an old run
+# cannot overwrite a newer one.
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
 
@@ -17,7 +23,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Checkout dt4acc-lib
         uses: actions/checkout@v6
@@ -26,14 +32,18 @@ jobs:
           path: dt4acc-lib
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
       - name: Install dependencies
+        # The epics/tango/bessyii extras are required for autodoc: without
+        # them the custom_epics / custom_tango / custom_facility pages render
+        # empty (the modules fail to import). Proven locally with
+        # sphinx 9.x + softioc 4.7.2 + pytango 10.3.2 + lat2db.
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./dt4acc-lib/ ./[docs]
+          pip install -e ./dt4acc-lib/ ".[docs,epics,tango,bessyii]"
 
       - name: Build documentation
         run: |
@@ -44,16 +54,16 @@ jobs:
         with:
           path: docs/build/html
 
-
-
   deploy:
-    # Standard tree currently dev/main
-    if: github.ref == 'refs/heads/dev/main'
+    # Only pushes to the default branch deploy; PRs build (and fail the
+    # review) but never publish. github.ref on a PR event is
+    # refs/pull/<n>/merge, so the ref check alone would suffice; the
+    # event_name check makes it explicit.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/main'
 
     needs: build-docs
 
     runs-on: ubuntu-latest
-
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
