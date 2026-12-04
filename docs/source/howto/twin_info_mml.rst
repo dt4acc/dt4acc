@@ -25,10 +25,11 @@ store them in a file using matlabs `save` function.
 
 Reading `AO` object into pydantic data model
 --------------------------------------------
-The `AO object can be read-in using:
+The ``AO`` object can be read in using:
 
-.. code::
+.. code-block:: python
    :linenos:
+
    import scipy.io
    from bact_mml_json_importer.data_model.mml_ao import load, convert
    from bact_mml_json_importer.data_model.mml_ao import FamilyInfoCollection
