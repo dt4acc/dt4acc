@@ -244,6 +244,7 @@ class CalculationResultView:
         Push sentinel values to all virtual devices to signal beam loss.
 
         Uses zeros/empty arrays instead of NaN because:
+
         - Tango READ_WRITE attributes reject NaN (API_WAttrOutsideLimit)
         - TwissOrbitDevice is in the same process — DeviceProxy causes
           thread lock conflict (serialization monitor). TwissOrbitDevice

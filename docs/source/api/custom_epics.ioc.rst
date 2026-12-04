@@ -18,15 +18,6 @@ Module contents
    :undoc-members:
 
 
-Server / Controller part
-~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: dt4acc.custom_epics.ioc.server
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
-
 Setting up the process variables
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

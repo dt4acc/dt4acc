@@ -1,5 +1,5 @@
-Application Programming Interface
-=================================
+How-tos
+=======
 
 .. toctree::
    :maxdepth: 3
