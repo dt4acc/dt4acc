@@ -2,13 +2,9 @@ import math
 from dataclasses import dataclass
 from typing import Dict, Iterable, Sequence
 
-# softioc.builder must be imported before softioc.pythonSoftIoc: its
-# module-level InitialiseDbd() / LoadDbdFile() publish the base record
-# types (ai, ao, ...) into epicsdbbuilder.records, which pythonSoftIoc
-# reads at import time. Without this, a bare
-# `from softioc.pythonSoftIoc import RecordWrapper` crashes with
-# AttributeError: 'RecordTypes' object has no attribute 'ai'
-# (softioc 4.7.2 + epicsdbbuilder 1.5).
+# records only availabe if builder imported before pythonSoftIOC
+# need for building doc
+# Todo: recheck periodically if this problem pervails
 import softioc.builder  # noqa: F401
 from softioc.pythonSoftIoc import RecordWrapper
 import numpy as np
