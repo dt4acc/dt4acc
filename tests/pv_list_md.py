@@ -45,8 +45,8 @@ def group_devices(path: Path) -> Dict[str, List[str]]:
     for line in path.read_text().splitlines():
         if line.startswith("## "):
             section = line[3:].strip()
-        elif line.startswith("#### "):
-            title = re.sub(r" \(\d+\)$", "", line[5:].strip())
+        elif line.startswith("### "):
+            title = re.sub(r" \(\d+\)$", "", line[4:].strip())
         elif line.strip() == "```text":
             block = []
         elif line.strip() == "```" and block is not None:

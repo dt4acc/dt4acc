@@ -181,8 +181,8 @@ def main(a):
     lines += ["## Hand over", "", "The beam leaving the line, put into the ring at `MSEPEXIT` and tracked turn",
               "by turn, when a shot is fired (`INJ:trigger`). The settings act at the next shot.", ""]
     for title, rows in INJECTION:
-        lines += [f"#### {title}", "", *TABLE_HEAD, *[row(pv, d, w, inj[pv], m) for pv, d, w, m in rows], ""]
-    lines += [f"#### Ring BPMs, turn by turn ({len(bpms)})", "", *TABLE_HEAD]
+        lines += [f"### {title}", "", *TABLE_HEAD, *[row(pv, d, w, inj[pv], m) for pv, d, w, m in rows], ""]
+    lines += [f"### Ring BPMs, turn by turn ({len(bpms)})", "", *TABLE_HEAD]
     for f, d, w, m in TBT_FIELDS:
         (p,) = {inj[f"{b}:{f}"] for b in bpms}
         lines.append(row(f"<bpm>:{f}", d, w, p, m))

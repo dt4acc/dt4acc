@@ -2,6 +2,7 @@ from typing import Callable, Dict, Sequence, Union, TypeVar
 
 import numpy as np
 import numpy.typing as npt
+# softioc.builder is imported first by the package (ioc/__init__.py)
 from softioc.pythonSoftIoc import RecordWrapper
 
 from dt4acc.core.interfaces.controller_interface import ControllerInterface
