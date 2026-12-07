@@ -29,7 +29,7 @@ Columns:
 A supply drives one or more magnets (the Liaison Manager's tables); grouped by
 the type of the magnets it drives. These are the PVs to use for magnets on the machine.
 
-#### Quadrupoles (54)
+### Quadrupoles (54)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -45,7 +45,7 @@ Q4 (19): Q4P1T1R Q4P1T6R Q4P1T8R Q4P2T1R Q4P2T6R Q4P2T8R Q4PD1R Q4PD2R Q4PD3R Q4
 Q5 (11): Q5P1T1R Q5P1T6R Q5P1T8R Q5P2T1R Q5P2T6R Q5P2T8R Q5PT2R Q5PT3R Q5PT4R Q5PT5R Q5PT7R
 ```
 
-#### Sextupoles (13)
+### Sextupoles (13)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -59,7 +59,7 @@ S3 (5): S3P1T6R S3P2T6R S3PD1R S3PDR S3PTR
 S4 (5): S4P1T6R S4P2T6R S4PD1R S4PDR S4PTR
 ```
 
-#### Horizontal steerers (48)
+### Horizontal steerers (48)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -71,7 +71,7 @@ HS1 (16): HS1PD1R HS1PD2R HS1PD3R HS1PD4R HS1PD5R HS1PD6R HS1PD7R HS1PD8R HS1PT1
 HS4 (32): HS4P1D1R HS4P1D2R HS4P1D3R HS4P1D4R HS4P1D5R HS4P1D6R HS4P1D7R HS4P1D8R HS4P1T1R HS4P1T2R HS4P1T3R HS4P1T4R HS4P1T5R HS4P1T6R HS4P1T7R HS4P1T8R HS4P2D1R HS4P2D2R HS4P2D3R HS4P2D4R HS4P2D5R HS4P2D6R HS4P2D7R HS4P2D8R HS4P2T1R HS4P2T2R HS4P2T3R HS4P2T4R HS4P2T5R HS4P2T6R HS4P2T7R HS4P2T8R
 ```
 
-#### Vertical steerers (64)
+### Vertical steerers (64)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -83,7 +83,7 @@ VS2 (32): VS2P1D1R VS2P1D2R VS2P1D3R VS2P1D4R VS2P1D5R VS2P1D6R VS2P1D7R VS2P1D8
 VS3 (32): VS3P1D1R VS3P1D2R VS3P1D3R VS3P1D4R VS3P1D5R VS3P1D6R VS3P1D7R VS3P1D8R VS3P1T1R VS3P1T2R VS3P1T3R VS3P1T4R VS3P1T5R VS3P1T6R VS3P1T7R VS3P1T8R VS3P2D1R VS3P2D2R VS3P2D3R VS3P2D4R VS3P2D5R VS3P2D6R VS3P2D7R VS3P2D8R VS3P2T1R VS3P2T2R VS3P2T3R VS3P2T4R VS3P2T5R VS3P2T6R VS3P2T7R VS3P2T8R
 ```
 
-#### Skew quadrupoles (MML CQS; coils on sextupoles) (16)
+### Skew quadrupoles (MML CQS; coils on sextupoles) (16)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -102,7 +102,7 @@ are only set through their power supplies. In the twin they are for debugging, t
 set one magnet directly (a write goes to that magnet's lattice elements, not to its
 supply); scripts meant for the machine use the supply PVs above.
 
-#### Quadrupoles (145)
+### Quadrupoles (145)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -121,7 +121,7 @@ Q5 (16): Q5M1T1R Q5M1T2R Q5M1T3R Q5M1T4R Q5M1T5R Q5M1T6R Q5M1T7R Q5M1T8R Q5M2T1R
 QIT6 (1): QIT6R
 ```
 
-#### Sextupoles (112)
+### Sextupoles (112)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -138,7 +138,7 @@ S3 (32): S3M1D1R S3M1D2R S3M1D3R S3M1D4R S3M1D5R S3M1D6R S3M1D7R S3M1D8R S3M1T1R
 S4 (32): S4M1D1R S4M1D2R S4M1D3R S4M1D4R S4M1D5R S4M1D6R S4M1D7R S4M1D8R S4M1T1R S4M1T2R S4M1T3R S4M1T4R S4M1T5R S4M1T6R S4M1T7R S4M1T8R S4M2D1R S4M2D2R S4M2D3R S4M2D4R S4M2D5R S4M2D6R S4M2D7R S4M2D8R S4M2T1R S4M2T2R S4M2T3R S4M2T4R S4M2T5R S4M2T6R S4M2T7R S4M2T8R
 ```
 
-#### Horizontal steerers (48)
+### Horizontal steerers (48)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -153,7 +153,7 @@ HS1 (16): HS1MD1R HS1MD2R HS1MD3R HS1MD4R HS1MD5R HS1MD6R HS1MD7R HS1MD8R HS1MT1
 HS4 (32): HS4M1D1R HS4M1D2R HS4M1D3R HS4M1D4R HS4M1D5R HS4M1D6R HS4M1D7R HS4M1D8R HS4M1T1R HS4M1T2R HS4M1T3R HS4M1T4R HS4M1T5R HS4M1T6R HS4M1T7R HS4M1T8R HS4M2D1R HS4M2D2R HS4M2D3R HS4M2D4R HS4M2D5R HS4M2D6R HS4M2D7R HS4M2D8R HS4M2T1R HS4M2T2R HS4M2T3R HS4M2T4R HS4M2T5R HS4M2T6R HS4M2T7R HS4M2T8R
 ```
 
-#### Vertical steerers (64)
+### Vertical steerers (64)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -168,7 +168,7 @@ VS2 (32): VS2M1D1R VS2M1D2R VS2M1D3R VS2M1D4R VS2M1D5R VS2M1D6R VS2M1D7R VS2M1D8
 VS3 (32): VS3M1D1R VS3M1D2R VS3M1D3R VS3M1D4R VS3M1D5R VS3M1D6R VS3M1D7R VS3M1D8R VS3M1T1R VS3M1T2R VS3M1T3R VS3M1T4R VS3M1T5R VS3M1T6R VS3M1T7R VS3M1T8R VS3M2D1R VS3M2D2R VS3M2D3R VS3M2D4R VS3M2D5R VS3M2D6R VS3M2D7R VS3M2D8R VS3M2T1R VS3M2T2R VS3M2T3R VS3M2T4R VS3M2T5R VS3M2T6R VS3M2T7R VS3M2T8R
 ```
 
-#### Skew quadrupoles (MML CQS; coils on sextupoles) (16)
+### Skew quadrupoles (MML CQS; coils on sextupoles) (16)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -187,7 +187,7 @@ CQS3 (12): CQS3M1D6R CQS3M1T1R CQS3M1T2R CQS3M1T3R CQS3M1T7R CQS3M2D5R CQS3M2D6R
 
 Position at each ring BPM, named as the BPM system: the closed orbit (slow acquisition).
 
-#### Ring BPMs (123)
+### Ring BPMs (123)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -202,7 +202,7 @@ BPMZ1D1R BPMZ1D2R BPMZ1D3R BPMZ1D4R BPMZ1D5R BPMZ1D6R BPMZ1D7R BPMZ1D8R BPMZ1T1R
 
 Computed by the twin from the lattice; some mirror machine PVs (see *machine*).
 
-#### Tune
+### Tune
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -212,7 +212,7 @@ Computed by the twin from the lattice; some mirror machine PVs (see *machine*).
 | `TUNEZR:flq:rdH` | horizontal tune (phase advance / 2π) | no effect | CA + PVA | no |
 | `TUNEZR:flq:rdV` | vertical tune (phase advance / 2π) | no effect | CA + PVA | no |
 
-#### BPMs
+### BPMs
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -223,7 +223,7 @@ Computed by the twin from the lattice; some mirror machine PVs (see *machine*).
 | `ORBITCC:rdBpm` | BPM data, structure (BPM, X, Y, buttons A–D, ...) |  | PVA | similar |
 | `ORBITCC:rdModel` | model optics at the BPMs, structure (SPos, beta, ...) |  | PVA | no |
 
-#### Closed orbit (every lattice element)
+### Closed orbit (every lattice element)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -234,7 +234,7 @@ Computed by the twin from the lattice; some mirror machine PVs (see *machine*).
 | `beam:orbit:uids` | element ids |  | CA + PVA | no |
 | `beam:orbit:x0` | not updated |  | CA + PVA | no |
 
-#### Optics (every lattice element)
+### Optics (every lattice element)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -249,7 +249,7 @@ Computed by the twin from the lattice; some mirror machine PVs (see *machine*).
 | `beam:twiss:names` | element names |  | CA + PVA | no |
 | `beam:twiss:uids` | element ids |  | CA + PVA | no |
 
-#### Survey
+### Survey
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -257,7 +257,7 @@ Computed by the twin from the lattice; some mirror machine PVs (see *machine*).
 | `survey:names` | element names |  | CA + PVA | no |
 | `survey:uids` | element ids |  | CA + PVA | no |
 
-#### RF
+### RF
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -270,7 +270,7 @@ Computed by the twin from the lattice; some mirror machine PVs (see *machine*).
 | `lattice_info:ref_freq:khz:up` | reference RF frequency, integer kHz |  | CA + PVA | no |
 | `lattice_info:ref_freq:khz:frac` | reference RF frequency, fraction (mHz) |  | CA + PVA | no |
 
-#### Beam / ring
+### Beam / ring
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -278,7 +278,7 @@ Computed by the twin from the lattice; some mirror machine PVs (see *machine*).
 | `beam:rev_freq` | revolution frequency (kHz) |  | CA + PVA | no |
 | `beam:machine:info:n_rf_buckets` | number of RF buckets (harmonic number) |  | CA + PVA | no |
 
-#### Pinhole cameras
+### Pinhole cameras
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -301,14 +301,14 @@ Computed by the twin from the lattice; some mirror machine PVs (see *machine*).
 | `beam:emittance:x` | horizontal emittance of the stored beam (m rad), calculated from the lattice; the pinhole cameras' size |  | CA + PVA | no |
 | `beam:emittance:y` | vertical emittance of the stored beam (m rad), calculated from the lattice: from coupling (skew quadrupoles), else about 0 |  | CA + PVA | no |
 
-#### Simulation
+### Simulation
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
 | `simulator_ring:reset` | a write clears the stored results and recalculates | acts | CA + PVA | no |
 | `simulator_ring:reinit` | a write puts the lattice back to its start values, then recalculates | acts | CA + PVA | no |
 
-#### Noise on the BPMs' readings (#82)
+### Noise on the BPMs' readings (#82)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -326,7 +326,7 @@ injection twin serves the BPMs' turn by turn PVs of its hand over instead (beam 
 transfer line). The computation is shared by the twins, EPICS and Tango:
 `dt4acc.core.bl.turn_by_turn`; the PVs: `dt4acc.custom_epics.ioc.turn_by_turn`.
 
-#### Settings and results
+### Settings and results
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -346,7 +346,7 @@ transfer line). The computation is shared by the twins, EPICS and Tango:
 | `TBT:start:ct` | start state tracked, path length (m) |  | CA + PVA | no |
 | `TBT:count` | computations so far |  | CA + PVA | no |
 
-#### Ring BPMs, turn by turn (123)
+### Ring BPMs, turn by turn (123)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -368,7 +368,7 @@ the bundled lattice): a file name only. After a load the supplies', magnets' and
 the new lattice's values (nothing is written back) and the model is recomputed; a client
 restores its own settings itself. Only the ring twin alone serves these PVs.
 
-#### Lattice
+### Lattice
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
