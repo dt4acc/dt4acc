@@ -1,21 +1,16 @@
 name: sphinx-docs
 
+# Pull requests only build the documentation (a broken build fails the PR).
+# Publishing to GitHub Pages happens only on a push to dev/main, i.e. when a
+# PR is merged.
 on:
   push:
     branches:
       - dev/main
   pull_request:
 
-# Standard for GitHub Pages workflows: serialize deploys so an old run
-# cannot overwrite a newer one.
-concurrency:
-  group: "pages"
-  cancel-in-progress: true
-
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   build-docs:
@@ -50,18 +45,27 @@ jobs:
           sphinx-build -b html docs/source docs/build/html
 
       - name: Upload GitHub Pages artifact
+        # only what is deployed: not on pull requests
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs/build/html
 
   deploy:
-    # Only pushes to the default branch deploy; PRs build (and fail the
-    # review) but never publish. github.ref on a PR event is
-    # refs/pull/<n>/merge, so the ref check alone would suffice; the
-    # event_name check makes it explicit.
+    # only on a push to dev/main (a merged PR); never on a pull request
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev/main'
-
     needs: build-docs
+
+    # the Pages permissions only here, not for pull request runs
+    permissions:
+      pages: write
+      id-token: write
+
+    # one deploy at a time, a running one is not cancelled; pull request
+    # runs are not in this group, so they cannot cancel a deploy
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
 
     runs-on: ubuntu-latest
     environment:
