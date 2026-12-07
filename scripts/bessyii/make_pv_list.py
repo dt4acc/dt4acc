@@ -279,7 +279,7 @@ def main(a):
     def group(title, fields, devices, placeholder, names=None):
         """Field table (one protocol per field over all devices) and the device names
         (``names``: their lines; default by family)."""
-        out = [f"#### {title} ({len(devices)})", "", *TABLE_HEAD]
+        out = [f"### {title} ({len(devices)})", "", *TABLE_HEAD]
         for f, desc, write, machine in fields:
             pvs = [f"{d}:{f}" for d in devices]
             missing = [pv for pv in pvs if pv not in proto]
@@ -293,7 +293,7 @@ def main(a):
         """the PVs of ``pvdescs`` the dump has, as one table (nothing if none)"""
         rows = [r for r in pvdescs if r[0] in proto]
         seen.update(r[0] for r in rows)
-        return [f"#### {title}", "", *TABLE_HEAD, *[row(pv, d, w, proto[pv], m) for pv, d, w, m in rows], ""] \
+        return [f"### {title}", "", *TABLE_HEAD, *[row(pv, d, w, proto[pv], m) for pv, d, w, m in rows], ""] \
             if rows else []
 
     def bpms_with(field):
