@@ -205,6 +205,51 @@ This is useful after a measurement campaign to confirm the current lattice state
 
 ---
 
+## BPM devices: attributes
+
+As the Libera Brilliance Plus electronics of SOLEIL II, in mm:
+
+| data source | positions | sum | the twin serves |
+|---|---|---|---|
+| SA: slow acquisition (orbit, SOFB) | `XPosSA`, `YPosSA` | `SumSA` | the closed orbit; sum 1 with a closed orbit, else 0 |
+| FA: fast acquisition (FOFB) | `XPosFA`, `YPosFA` | `SumFA` | as SA |
+| DDC: turn by turn (Digital Down Conversion) | `XPosDDC`, `YPosDDC` | `SumDDC` | the latest turn by turn result; sum: the particles still there, turn after turn |
+| TDP: turn by turn (Time Domain Processing) | `XPosTDP`, `YPosTDP` | `SumTDP` | as DDC |
+
+`DDBufferSize`: the turns tracked, for all BPMs. `x` / `y` [m]: the model. The sums are
+not yet scaled to a beam current.
+
+## BPM readings with noise
+
+The BPM devices read the model exactly. To make them read more like real BPMs, switch on
+noise on the ring simulator: a random value (Gaussian) is added to each reading. Off at
+start.
+
+```python
+import tango
+sim = tango.DeviceProxy("simulator/ringsimulator/ringsimulator")
+sim.bpm_noise_sa_sigma = 0.05     # size of the noise [mm]: 50 um (default 0.001)
+sim.bpm_noise_sa_enable = True    # on: every BPM's XPosSA / YPosSA (and FA)
+sim.bpm_noise_tbt_enable = True   # on: XPosDDC / YPosDDC (and TDP) (default 0.01 mm)
+sim.bpm_noise_sa_enable = False   # off: exact again
+```
+
+| attribute of `simulator/ringsimulator/ringsimulator` | what |
+|---|---|
+| `bpm_noise_sa_enable`, `bpm_noise_sa_sigma` | slow and fast acquisition (`XPosSA` / `YPosSA`, `XPosFA` / `YPosFA`): on / off, size [mm] |
+| `bpm_noise_tbt_enable`, `bpm_noise_tbt_sigma` | turn by turn (`XPosDDC` / `YPosDDC`, `XPosTDP` / `YPosTDP`): on / off, size [mm] |
+
+One setting for all BPMs. A change acts at once on the latest readings; after that a BPM
+gets new noise with each new orbit (each heartbeat) or turn by turn result. `x` / `y` (m),
+the sums and the ring simulator's `orbit_x` / `orbit_y` stay exact. The noise works in m;
+the sigma attributes show it in mm. The default sizes are placeholders, not the Libera
+electronics' resolution. The EPICS twins have the same (`noise:bpm:...` PVs). All random
+numbers of a process come from one generator, seeded once (`dt4acc.core.bl.random_numbers`).
+Here each device server is a process of its own: leave `DT4ACC_SEED` unset for the Tango
+twin for now, with it every process would draw the same numbers (todo: a stream per process).
+
+---
+
 ## Environment variables
 
 | Variable | Default | Description |

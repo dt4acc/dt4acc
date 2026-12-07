@@ -7,7 +7,7 @@ ring's BPMs. The control systems only publish it:
 * EPICS: :mod:`dt4acc.custom_epics.ioc.turn_by_turn` (PVs ``TBT:...``,
   ``<bpm>:signal:tbt:X`` / ``Y``), used by the BESSY II and MLS ring twins
 * Tango: :mod:`dt4acc.custom_tango.ioc.turn_by_turn` (the ring simulator's
-  ``tbt_*`` attributes, the BPM devices' ``XPosDD`` / ``ZPosDD``), used by
+  ``tbt_*`` attributes, the BPM devices' ``XPosDDC`` / ``YPosDDC``), used by
   the SOLEIL twin
 
 The BESSY II injection twin has its own turn by turn data: there the beam
