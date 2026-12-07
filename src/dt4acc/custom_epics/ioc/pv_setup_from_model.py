@@ -2,11 +2,7 @@ from typing import Callable, Dict, Sequence, Union, TypeVar
 
 import numpy as np
 import numpy.typing as npt
-# softioc.builder must be imported before softioc.pythonSoftIoc: its
-# module-level InitialiseDbd() / LoadDbdFile() publish the base record
-# types into epicsdbbuilder.records, which pythonSoftIoc reads at import
-# time (see pv_setup.py).
-from softioc import builder  # noqa: F401
+# softioc.builder is imported first by the package (ioc/__init__.py)
 from softioc.pythonSoftIoc import RecordWrapper
 
 from dt4acc.core.interfaces.controller_interface import ControllerInterface
