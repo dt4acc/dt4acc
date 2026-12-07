@@ -84,7 +84,7 @@ If you have updated the YAML lattice file, regenerate the JSON:
 cd src/dt4acc/custom_facility/soleil
 python yml2json_soleil.py
 # Output: accelerator_setup.json
-# Move it to ~/Documents/dt4acc_soleil_twin_data/
+# Move it to ~/Documents/dt4acc_config_data/
 ```
 
 ---
@@ -115,7 +115,7 @@ cleaned up.
 source venv_acc/bin/activate
 
 # Default — uses the standard lattice path:
-# ~/Documents/dt4acc_soleil_twin_data/SOLEIL_II_V3635_...m
+# ~/Documents/dt4acc_config_data/SOLEIL_II_V3635_...m
 python -m dt4acc.custom_facility.soleil.run_soleil_twin
 
 # Custom lattice file
@@ -213,7 +213,7 @@ killing the beam and cycling the magnets, so here you start the twin again
 with the other mode. The settings are then the new lattice's values.
 
 List the modes in a YAML file, next to the facility's data
-(default `~/Documents/dt4acc_config_data/soleil_operation_modes.yaml`):
+(default `~/Documents/dt4acc_config_data/operation_modes.yaml`):
 
 ```yaml
 default: nominal
@@ -249,10 +249,10 @@ they come with AT's new insertion device interface (#81, #86).
 | Variable | Default | Description |
 |---|---|---|
 | `TANGO_HOST` | `localhost:10000` | Tango database host:port |
-| `DT4ACC_LATTICE_FILE` | `~/Documents/dt4acc_soleil_twin_data/SOLEIL_II_...m` | AT lattice file path |
+| `DT4ACC_LATTICE_FILE` | `~/Documents/dt4acc_config_data/SOLEIL_II_...m` | AT lattice file path |
 | `DT4ACC_TANGO_HOST` | `localhost:10000` | Overrides `--tango-host` |
 | `DT4ACC_VIEW` | `design` | Command view (`design` or `device`) |
-| `DT4ACC_OPERATION_MODES` | `~/Documents/dt4acc_config_data/soleil_operation_modes.yaml` | Operation modes file (`--modes`) |
+| `DT4ACC_OPERATION_MODES` | `~/Documents/dt4acc_config_data/operation_modes.yaml` | Operation modes file (`--modes`) |
 
 ---
 

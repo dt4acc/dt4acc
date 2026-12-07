@@ -18,10 +18,10 @@ The modes are listed in a YAML (or JSON) file, kept with the facility's data::
 
 A relative ``lattice`` is found next to the modes file.
 
-Environment variables, read by the twin's processes:
+Environment variables:
 
-* ``DT4ACC_OPERATION_MODES``: the modes file
-* ``DT4ACC_OPERATION_MODE``: the mode the twin runs, set by the launcher
+* ``DT4ACC_OPERATION_MODES``: the modes file, the default of the launcher's ``--modes``
+* ``DT4ACC_OPERATION_MODE``: the mode the twin runs, set by the launcher for its processes
 """
 import json
 import os
@@ -50,8 +50,9 @@ class OperationModes:
 
     def select(self, name: Optional[str] = None) -> OperationMode:
         """the mode ``name``, else the default one; a name not in the file is refused,
-        the message lists the known ones"""
-        name = name or self.default
+        the message lists the known ones; an empty name is refused, not taken as the default"""
+        if name is None:
+            name = self.default
         if name is None:
             raise ValueError(f"no operation mode asked for and no default; known: {self.names()}")
         try:

@@ -11,7 +11,7 @@ from dt4acc.core.bl.operation_modes import MODES_FILE_ENV, OperationMode, load_o
 CONFIG_DATA_DIR = Path.home() / "Documents" / "dt4acc_config_data"
 DEFAULT_LATTICE_FILE = CONFIG_DATA_DIR / "SOLEIL_II_V3635_STAB_SYM1_SB3_MULT7_4SX60_V001_Nomenclature.m"
 #: the operation modes (#81): read only with --mode or --list-modes
-DEFAULT_MODES_FILE = CONFIG_DATA_DIR / "soleil_operation_modes.yaml"
+DEFAULT_MODES_FILE = CONFIG_DATA_DIR / "operation_modes.yaml"
 
 # Calculation heartbeat: recalculates twiss+orbit+tune every N seconds
 # WITHOUT changing the lattice — zero noise, reflects current state

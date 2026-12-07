@@ -49,6 +49,11 @@ def test_an_unknown_mode_is_refused_with_the_known_ones(modes_file):
         load_operation_modes(modes_file).select("other")
 
 
+def test_an_empty_name_is_refused_not_taken_as_the_default(modes_file):
+    with pytest.raises(ValueError, match="unknown operation mode ''"):
+        load_operation_modes(modes_file).select("")
+
+
 def test_no_name_and_no_default_is_refused(tmp_path):
     path = tmp_path / "modes.yaml"
     path.write_text("modes:\n  a: a.m\n")

@@ -89,7 +89,8 @@ def main():
     print("Starting SOLEIL Digital Twin (all servers)")
     display_setup_from_args(args)
     os.environ["TANGO_HOST"] = args.tango_host
-    os.environ["DT4ACC_LATTICE_FILE"] = str(args.lattice)
+    # the full path: the ring simulator device shows it to remote clients
+    os.environ["DT4ACC_LATTICE_FILE"] = str(args.lattice.resolve())
     # the operation mode (#81), shown by the ring simulator device
     os.environ[operation_modes.MODE_ENV] = args.operation_mode.name if args.operation_mode else ""
     os.environ["DT4ACC_LOAD_MANAGERS"] = (
