@@ -126,6 +126,7 @@ What else to read:
 | `TUNEZR:flq:rdH` / `rdV` | tunes, with integer part |
 | `TUNEZR:rdH` / `rdV` | tune frequency (the unit says kHz, the value is in MHz: 1.059) |
 | `ORBITCC:rdBpm` | all BPMs as one structure, `pvget` only |
+| `TUNEZR:count` | goes up once per computation: after a `caput`, wait until it moves, then read the orbit and tunes |
 
 Magnets (`<magnet>:Cm:set`, `x:set`, `y:set`) exist only in the twin, for debugging.
 All PVs, and which exist on the machine: [pv_list.md](pv_list.md).
