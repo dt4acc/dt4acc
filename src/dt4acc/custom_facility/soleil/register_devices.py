@@ -6,6 +6,7 @@ from typing import Sequence
 from dt4acc.custom_facility.soleil.utils.command_line_interface import (
     display_setup_from_args,
     build_args_parser,
+    resolve_lattice,
 )
 from dt4acc.core.bl import handle_lattice
 from dt4acc.custom_tango.ioc.devices.tango_device_setup import (
@@ -37,11 +38,22 @@ def export_present_devices(trls: Sequence[str], filename: str) -> None:
         json.dump(data, fp, indent=4)
 
 
-def main():
+def parse_args(argv=None):
+    """the twin's arguments plus this script's; the lattice is found as the twin
+    finds it: --mode, --lattice, $DT4ACC_LATTICE_FILE or the default"""
     arg_parser = build_args_parser()
     arg_parser.add_argument("--register-devices", action="store_true")
     arg_parser.add_argument("--export-present-devices", default="")
-    args = arg_parser.parse_args()
+    args = arg_parser.parse_args(argv)
+    try:
+        args.lattice, args.operation_mode = resolve_lattice(args)
+    except (OSError, ValueError) as exc:
+        arg_parser.error(str(exc))
+    return args
+
+
+def main():
+    args = parse_args()
     display_setup_from_args(args)
     handle_lattice.lattice_loader.set_lattice_file(args.lattice)
 
