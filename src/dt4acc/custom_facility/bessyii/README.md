@@ -192,10 +192,17 @@ caget BT:beam:emittance:x BT:beam:emittance:y        # the emittance they use [m
 | `<camera>:image` (`:width`, `:height`, `:pixel`) | image of the beam spot, row 0 at the top |
 | `beam:emittance:x` / `y` | emittance of the stored beam [m rad], calculated from the lattice (read only) |
 
-The emittance is calculated from the lattice after each change, as the orbit: x is about
+The emittance is calculated from the lattice on the slow optics schedule, as the orbit: x is about
 7.7 nm rad. y comes only from coupling: the twin's lattice has none until you set a skew
 quadrupole (`CQS...`), so y is about 0 and the vertical size about 0 too. On the machine
 errors couple the planes; the twin does not model them yet.
+
+Orbit and optics use separate read rates in the ring twin. The closed orbit is queued on
+every setting change and calculated without Twiss; optics, tunes, pinhole images, and
+emittance are refreshed on the slow schedule (every 0.5 s by default). Set
+`DT4ACC_SLOW_READ_INTERVAL` to another positive number of seconds before starting the
+twin to change that interval. The fast path is intended to support 10 Hz setting updates;
+actual end-to-end rate depends on the host and has not been benchmarked here.
 
 Good to know: the cameras' source points are not in the lattice yet, so for now they show
 the beam at the **entrance** of their dipole (BM2D2R, BM2D5R), not at the source point

@@ -123,10 +123,10 @@ async def main():
         name="epics-delegate-ctrller",
         mexec=mexec,
         view=view,
-        default_delayed_reads=[
-            ReadCommand("track", "pos"),
-            ReadCommand("twiss", "parameters"),
-        ],
+        default_delayed_reads=[ReadCommand("track", "pos"), ReadCommand("twiss", "parameters")],
+        fast_delayed_reads=[ReadCommand("track", "pos")],
+        slow_delayed_reads=[ReadCommand("twiss", "parameters")],
+        slow_read_interval=float(os.environ.get("DT4ACC_SLOW_READ_INTERVAL", "0.5")),
     )
     controller.start()
     if prefix:
@@ -139,12 +139,11 @@ async def main():
         initialise_lattice_pvs(builder, backend=backend, lattice=lattice, liaison_manager=lm,
                                controller=controller, view=view, bpms=bpms)
     )
-    # turn by turn data at the BPMs, recomputed after each new closed orbit
+    # turn by turn data at the BPMs, recomputed after each slow optics refresh
     tbt = initialise_turn_by_turn_pvs(builder, backend, bpms, noise=noise.tbt)
     hook_track_updates(view, tbt)
     initialize_bpm_noise_pvs(noise, builder=builder, on_change={"sa": view.republish_monitors, "tbt": tbt.trigger})
-    # pinhole cameras: views of their elements, the view hands them the orbit and optics there;
-    # the emittance is calculated after each new closed orbit
+    # pinhole cameras: refresh optics and emittance with the slow read schedule
     initialise_pinhole_pvs(builder, view, backend)
     # Extra reads at startup
     await read_and_dispatch(

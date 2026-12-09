@@ -123,8 +123,15 @@ def assemble(prefix: str, *, orbit_servers: bool = True) -> InjectionTwin:
     _, ring_lm, ring_ts, _ = load_managers()
     ring_bpms = [e.FamName for e in ring_backend.acc.acc if isinstance(e, at.Monitor) and e.FamName.startswith("BPMZ")]
     ring_view = View(orbit_server=orbit_server(prefix), bpms=ring_bpms, bpm_noise=noise.sa)
-    ring = Controller(name="ring", mexec=engine(ring_backend, ring_lm, ring_ts), view=ring_view,
-                      default_delayed_reads=DELAYED)
+    ring = Controller(
+        name="ring",
+        mexec=engine(ring_backend, ring_lm, ring_ts),
+        view=ring_view,
+        default_delayed_reads=DELAYED,
+        fast_delayed_reads=[TRACK],
+        slow_delayed_reads=[TWISS],
+        slow_read_interval=float(os.environ.get("DT4ACC_SLOW_READ_INTERVAL", "0.5")),
+    )
 
     # transfer line, up to the septum exit
     line = bessytl_lattice(end_after=SEPTUM)

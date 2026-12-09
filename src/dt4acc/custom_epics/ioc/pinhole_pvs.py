@@ -14,6 +14,7 @@ calculation (:meth:`View.add_element_views`). Without a closed orbit: NaN and
 a dark image.
 """
 import asyncio
+from copy import deepcopy
 import logging
 from typing import Callable, Dict, List, Mapping, Sequence
 
@@ -78,14 +79,15 @@ class RingEmittancePVs:
         try:
             while self._dirty:
                 self._dirty = False
-                self.update()
+                await self.update()
         finally:
             self._running = False
 
-    def update(self) -> None:
-        """calculate now"""
+    async def update(self) -> None:
+        """Calculate from a stable lattice snapshot without blocking the IOC loop."""
         try:
-            value = ring_emittance(self.lattice())
+            lattice = deepcopy(self.lattice())
+            value = await asyncio.to_thread(ring_emittance, lattice)
         except Exception as exc:
             logger.error("emittance: calculation failed: %s", exc)
             value = {plane: float("nan") for plane in PLANES}
@@ -95,14 +97,14 @@ class RingEmittancePVs:
 
 
 def hook_emittance(view, emittance: RingEmittancePVs):
-    """After the view publishes a new closed orbit (or none), calculate the emittance again"""
-    update_track = view.update_track
+    """After new optics are published, calculate the emittance again."""
+    update_twiss = view.update_twiss
 
-    def update_track_and_emittance(var, pkg):
-        update_track(var, pkg)
+    def update_twiss_and_emittance(var, pkg):
+        update_twiss(var, pkg)
         emittance.trigger()
 
-    view.update_track = update_track_and_emittance
+    view.update_twiss = update_twiss_and_emittance
     return view
 
 

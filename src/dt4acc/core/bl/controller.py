@@ -1,6 +1,7 @@
 import asyncio
 import itertools
 import os
+import time
 import traceback
 from typing import Sequence
 
@@ -22,12 +23,25 @@ class Controller(ControllerInterface):
         mexec: CommandExecutionEngine,
         view: ViewInterface,
         default_delayed_reads: Sequence[ReadCommand],
+        fast_delayed_reads: Sequence[ReadCommand] = (),
+        slow_delayed_reads: Sequence[ReadCommand] = (),
+        slow_read_interval: float = 1.0,
     ):
         self.name = name
         self.mexec = mexec
         self.view = view
-        self.default_delayed_reads = default_delayed_reads
+        self.fast_delayed_reads = list(fast_delayed_reads or default_delayed_reads)
+        self.slow_delayed_reads = list(slow_delayed_reads)
+        if slow_read_interval <= 0:
+            raise ValueError("slow_read_interval must be positive")
+        self.slow_read_interval = slow_read_interval
+        self._next_slow_read = 0.0
+        self.default_delayed_reads = list(dict.fromkeys(
+            list(default_delayed_reads) + self.fast_delayed_reads + self.slow_delayed_reads
+        ))
         self.cmd_queue: asyncio.Queue = None
+        self.slow_cmd_queue: asyncio.Queue = None
+        self._slow_task = None
         self.pending_task = None
         self.task_counter = itertools.count()
 
@@ -48,6 +62,8 @@ class Controller(ControllerInterface):
 
         """
         assert self.pending_task is None
+        self.cmd_queue = asyncio.Queue()
+        self.slow_cmd_queue = asyncio.Queue()
         task_count = next(self.task_counter)
         self.pending_task = asyncio.create_task(
             self._queue_loop(),
@@ -76,6 +92,7 @@ class Controller(ControllerInterface):
         # guaranteed to be running. Tango's own loop is not reliable here.
         async def _create_queue_and_start():
             self.cmd_queue = asyncio.Queue()
+            self.slow_cmd_queue = asyncio.Queue()
 
         asyncio.run_coroutine_threadsafe(_create_queue_and_start(), shared_loop).result(
             timeout=5
@@ -110,8 +127,8 @@ class Controller(ControllerInterface):
                 await self.view.dispatch(rcmd, translated)
 
         # 3. Queue delayed reads
-        all_delayed = list(self.default_delayed_reads) + list(delayed_reads)
-        await self._enqueue(all_delayed)
+        await self._enqueue(self.fast_delayed_reads + list(delayed_reads))
+        await self._enqueue_slow(self.slow_delayed_reads)
 
     async def trigger_read(
         self, reads: Sequence[ReadCommand]
@@ -124,7 +141,8 @@ class Controller(ControllerInterface):
         # most probably the whole system will not work as the
         # developer / user expects
         assert self.default_delayed_reads, "No delayed reads were provided"
-        await self._enqueue(self.default_delayed_reads)
+        await self._enqueue(self.fast_delayed_reads)
+        await self._enqueue_slow(self.slow_delayed_reads)
 
     async def _push_invalid(self) -> None:
         """
@@ -150,6 +168,15 @@ class Controller(ControllerInterface):
         except asyncio.TimeoutError:
             logger.warning("%s: queue put timed out — delayed reads dropped", self.name)
 
+    async def _enqueue_slow(self, reads: Sequence[ReadCommand]) -> None:
+        if not reads:
+            return
+        if self.slow_cmd_queue is None:
+            logger.warning("%s: slow queue not yet started — delayed reads %s dropped", self.name, reads)
+            return
+        for rcmd in reads:
+            self.slow_cmd_queue.put_nowait(rcmd)
+
     async def _queue_loop(self) -> None:
         for step in itertools.count():
             logger.debug("%s: queue loop step %d", self.name, step)
@@ -169,7 +196,21 @@ class Controller(ControllerInterface):
             await self.mexec.acknowledge()
             return
 
-        rcmds = await consume(queue=self.cmd_queue, delay=0.05)
+        # Drain the fast queue promptly. Slow reads run only when due and are
+        # coalesced, so a burst of settings cannot make optics monopolize the loop.
+        rcmds = await consume(queue=self.cmd_queue, delay=0.01)
+        if not rcmds:
+            wait = max(0.0, self._next_slow_read - time.monotonic())
+            if wait:
+                rcmds = await consume(queue=self.cmd_queue, delay=min(wait, 0.05))
+        slow_idle = self._slow_task is None or self._slow_task.done()
+        if not rcmds and slow_idle and not self.slow_cmd_queue.empty() and time.monotonic() >= self._next_slow_read:
+            rcmds = await consume(queue=self.slow_cmd_queue, delay=0.001)
+            self._next_slow_read = time.monotonic() + self.slow_read_interval
+            if rcmds:
+                t_rcmds = tuple(dict.fromkeys(rcmds))
+                self._slow_task = asyncio.create_task(self._execute_reads(t_rcmds))
+            return
         if not rcmds:
             return
 
@@ -177,6 +218,11 @@ class Controller(ControllerInterface):
         # ("track") before the optics ("twiss"), whose tunes count
         # TUNEZR:count up last, when this step's results are all out
         t_rcmds = tuple(dict.fromkeys(rcmds))
+        logger.debug("%s: executing fast delayed reads %s", self.name, t_rcmds)
+
+        await self._execute_reads(t_rcmds)
+
+    async def _execute_reads(self, t_rcmds):
         logger.debug("%s: executing delayed reads %s", self.name, t_rcmds)
 
         try:
