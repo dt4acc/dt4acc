@@ -139,6 +139,10 @@ def test_jitter_differs_shot_to_shot_reproducible_from_its_seed():
 
 @pytest.mark.parametrize("settings", [
     dict(bunch=dict(n_particles=0)),
+    dict(bunch=dict(n_particles=1.5)),
+    dict(bunch=dict(n_particles=True)),
+    dict(bunch=dict(n_particles="10")),
+    dict(errors=dict(seed=2.5)),
     dict(bunch=dict(emittance=(-1e-9, 0))),
     dict(bunch=dict(emittance=(1e-9,))),
     dict(jitter=dict(pulsed_amplitude=float("nan"))),
@@ -160,3 +164,10 @@ def test_particles_lost_in_the_line():
     assert np.all(np.isnan(r.exit[lost]))
     np.testing.assert_allclose(centroid(r.exit), r.exit[~lost].mean(axis=0))
     assert len(centroid(np.full((3, 6), np.nan))) == 0
+
+
+def test_integer_settings():
+    # integers as other types than int: taken, as int
+    s = shots(bunch=dict(n_particles=np.int64(10)), errors=dict(seed=3.0))
+    assert s.bunch.n_particles == 10 and type(s.bunch.n_particles) is int
+    assert s.errors.seed == 3 and type(s.errors.seed) is int

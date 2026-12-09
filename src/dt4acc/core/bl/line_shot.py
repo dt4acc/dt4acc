@@ -98,17 +98,30 @@ def _floats(values, n, name):
     return values
 
 
+def _integer(value, name: str) -> int:
+    """``value`` as an int: an integer (2.0 too), not a bool, nothing to round"""
+    if isinstance(value, (bool, np.bool_)):
+        raise ValueError(f"{name} {value!r}: expected an integer")
+    try:
+        r = int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(f"{name} {value!r}: expected an integer") from None
+    if r != value:
+        raise ValueError(f"{name} {value!r}: expected an integer")
+    return r
+
+
 def _check(settings):
     """the settings, checked: finite, rms and emittances not negative"""
     if isinstance(settings, BunchSettings):
-        n = int(settings.n_particles)
+        n = _integer(settings.n_particles, "n_particles")
         if not 1 <= n <= MAX_PARTICLES:
             raise ValueError(f"n_particles {n}: expected 1 .. {MAX_PARTICLES}")
         settings = replace(settings, n_particles=n, emittance=_floats(settings.emittance, 2, "emittance"))
     elif isinstance(settings, JitterSettings):
         settings = replace(settings, entry=_floats(settings.entry, 4, "jitter entry"))
     elif isinstance(settings, StaticErrorSettings):
-        settings = replace(settings, seed=int(settings.seed))
+        settings = replace(settings, seed=_integer(settings.seed, "seed"))
     for f in fields(settings):
         value = getattr(settings, f.name)
         for v in (value if isinstance(value, tuple) else (value,)):
@@ -196,7 +209,7 @@ class LineShot:
         new_elements = replace(self.elements, **{k: tuple(v) for k, v in elements.items()}) if elements else self.elements
         self.bunch, self.jitter, self.errors, self.elements = new_bunch, new_jitter, new_errors, new_elements
         if jitter_seed is not None:
-            self._rng = np.random.default_rng(int(jitter_seed))
+            self._rng = np.random.default_rng(_integer(jitter_seed, "jitter_seed"))
 
     @property
     def is_trivial(self) -> bool:

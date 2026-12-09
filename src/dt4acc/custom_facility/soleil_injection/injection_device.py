@@ -77,11 +77,11 @@ TRIPLET_FAMILIES = ("Q10", "Q11", "Q12")
 def shot_settings(*, n_particles, emittance, sigma_delta, jitter_rms, errors_rms, seed) -> dict:
     """the settings of the line's shots (``LineShot.configure``); rms values of what is off: 0"""
     return dict(
-        bunch=dict(n_particles=int(n_particles), emittance=tuple(float(v) for v in emittance),
+        bunch=dict(n_particles=n_particles, emittance=tuple(float(v) for v in emittance),
                    sigma_delta=float(sigma_delta)),
         jitter=dict(entry=tuple(float(v) for v in jitter_rms[:4]), pulsed_amplitude=float(jitter_rms[4]),
                     pulsed_roll=float(jitter_rms[5])),
-        errors=dict(seed=int(seed), gradient=float(errors_rms[0]), quadrupole_roll=float(errors_rms[1]),
+        errors=dict(seed=seed, gradient=float(errors_rms[0]), quadrupole_roll=float(errors_rms[1]),
                     pulsed_field=float(errors_rms[2])),
         elements=dict(pulsed=PULSED_FAMILIES, gradient=TRIPLET_FAMILIES),
     )
