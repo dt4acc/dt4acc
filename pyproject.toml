@@ -23,13 +23,13 @@ classifiers = [
 ]
 
 dependencies = [
-    "dt4acc-lib>=2.0.0a0",
+    "dt4acc-lib>=2.0.0a1",
     # for BESSY II
     # actually required by custom bessyii
     # currently bessyii load managers used by
     # soleil too...
-    # these depend on yaml
-    "pyaml",
+    # these depend on yaml (PyYAML)
+    "pyyaml",
     "pydantic",
 ]
 
@@ -37,12 +37,16 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/dt4acc/dt4acc"
-Documentation = "https://github.com/dt4acc/dt4acc"
+Documentation = "https://dt4acc.github.io/dt4acc/"
 Repository = "https://github.com/dt4acc/dt4acc.git"
 
 [project.optional-dependencies]
 docs = [
-  "Sphinx",
+  # Sphinx 9.0 crashes (IndexError in _format_signatures) when
+  # sphinx-autodoc-typehints supplies a signature for a member that has none
+  # (the tango @attribute objects in custom_tango/ioc/devices/); pin until
+  # that is fixed upstream.
+  "Sphinx<9",
   "sphinx-rtd-theme",
   "sphinxcontrib-napoleon",
   "furo",
@@ -63,8 +67,15 @@ tango = [
      "pytango!=10.1.*"
 ]
 
+mls = [
+    "lat2db"
+]
 bessyii = [
     "lat2db"
+]
+# making the KIT twin's files from KIT's MML data (the .mat file)
+kit = [
+    "scipy"
 ]
 test = [
     "pytest",
@@ -74,6 +85,10 @@ test = [
 dt4acc_bessyii = "dt4acc.custom_facility.bessyii.run_bessyii_twin:run"
 dt4acc_bessytl = "dt4acc.custom_facility.bessytl.run_bessytl_twin:run"
 dt4acc_bessyii_injection = "dt4acc.custom_facility.bessyii_injection.run_bessyii_injection_twin:run"
+dt4acc_bessyii_injection_mockup = "dt4acc.custom_facility.bessyii_injection.mockup:main"
+dt4acc_mls = "dt4acc.custom_facility.mls.run_mls_twin:run"
+dt4acc_kit = "dt4acc.custom_facility.kit.run_kit_twin:run"
+dt4acc_kit_make_files = "dt4acc.custom_facility.kit.make_accelerator_setup:main"
 dt4acc_soleil = "dt4acc.custom_facility.soleil.run_soleil_twin:main"
 dt4acc_maxiv = "dt4acc.custom_facility.maxiv.run_maxiv_twin:main"
 dt4acc_maxiv_r1 = "dt4acc.custom_facility.maxiv_r1.run_maxiv_r1_twin:main"

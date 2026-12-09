@@ -15,6 +15,14 @@ Module contents
    :show-inheritance:
    :undoc-members:
 
+Subpackages
+-----------
+
+.. toctree::
+   :maxdepth: 4
+
+   custom_tango.ioc.devices
+
 Submodules
 ----------
 
@@ -53,4 +61,45 @@ Server manager
    :members:
    :show-inheritance:
    :undoc-members:
+
+Device values
+-------------
+
+.. automodule:: dt4acc.custom_tango.ioc.device_values
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+Mexec server for the physics engine
+-----------------------------------
+
+.. automodule:: dt4acc.custom_tango.ioc.mexec_server_for_physics_engine
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+Sync mexec proxy
+----------------
+
+.. automodule:: dt4acc.custom_tango.ioc.sync_mexec_proxy
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+Turn by turn
+------------
+
+.. automodule:: dt4acc.custom_tango.ioc.turn_by_turn
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+Virtual pass-through command rewriter
+-------------------------------------
+
+.. automodule:: dt4acc.custom_tango.ioc.virtual_pass_through_command_rewriter
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 

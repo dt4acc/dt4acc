@@ -1,15 +1,16 @@
 name: sphinx-docs
 
+# Pull requests only build the documentation (a broken build fails the PR).
+# Publishing to GitHub Pages happens only on a push to dev/main, i.e. when a
+# PR is merged.
 on:
   push:
     branches:
-      - main
+      - dev/main
   pull_request:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 jobs:
   build-docs:
@@ -17,7 +18,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Checkout dt4acc-lib
         uses: actions/checkout@v6
@@ -26,34 +27,47 @@ jobs:
           path: dt4acc-lib
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
       - name: Install dependencies
+        # The epics/tango/bessyii extras are required for autodoc: without
+        # them the custom_epics / custom_tango / custom_facility pages render
+        # empty (the modules fail to import). Proven locally with
+        # sphinx 9.x + softioc 4.7.2 + pytango 10.3.2 + lat2db.
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./dt4acc-lib/ ./[docs]
+          pip install -e ./dt4acc-lib/ ".[docs,epics,tango,bessyii]"
 
       - name: Build documentation
         run: |
           sphinx-build -b html docs/source docs/build/html
 
       - name: Upload GitHub Pages artifact
+        # only what is deployed: not on pull requests
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs/build/html
 
-
-
   deploy:
-    # Standard tree currently dev/main
-    if: github.ref == 'refs/heads/dev/main'
-
+    # only on a push to dev/main (a merged PR); never on a pull request
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev/main'
     needs: build-docs
 
-    runs-on: ubuntu-latest
+    # the Pages permissions only here, not for pull request runs
+    permissions:
+      pages: write
+      id-token: write
 
+    # one deploy at a time, a running one is not cancelled; pull request
+    # runs are not in this group, so they cannot cancel a deploy
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
+
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

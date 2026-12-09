@@ -1,14 +1,17 @@
 from copy import copy as _copy
 import math
-from typing import Optional, Dict, Sequence
+from typing import Dict, Optional, Sequence
 
 import numpy as np
+# softioc.builder is imported first by the package (ioc/__init__.py)
 from softioc import pythonSoftIoc
 
+from dt4acc.core.bl.noise import GaussianAdditiveNoise
 from dt4acc.core.interfaces.view_interface import ViewInterface
 from dt4acc.core.utils.logger import get_logger
 from dt4acc_lib.model.output.result import TranslatedReading, SingleReading
 from dt4acc_lib.model.output.result import TranslatedReading
+from .bpm_pvs import M2MM
 from .orbit_pva import OrbitTwinServer
 from dt4acc_lib.model.utils.command import ReadCommand
 
@@ -58,14 +61,42 @@ class View(ViewInterface):
         self,
         *,
         orbit_server: Optional[OrbitTwinServer] = None,
+        bpms: Sequence[str] = (),
+        bpm_noise: Optional[GaussianAdditiveNoise] = None,
         beam_current: float = DEFAULT_BEAM_CURRENT,
     ):
+        """``bpms``: their slow acquisition records (``bpm_pvs``) follow the track;
+        ``bpm_noise`` [m]: on what the monitors measure of it (``BpmNoise.sa``);
+        ``beam_current`` [mA]: while the beam is stored"""
         self.process_variables: Dict[ReadCommand, pythonSoftIoc.RecordWrapper] = dict()
         self.orbit_server = orbit_server
+        self.bpms = set(bpms)
+        self.bpm_noise = bpm_noise
         #: beam current [mA] while the beam is stored
         self.beam_current = beam_current
         # used for creating invalid data
         self.last_data_cache = dict()
+        #: views of single elements (e.g. pinhole cameras): get their share of each new orbit and optics
+        self.element_views = []
+        #: the latest orbit and optics as published (NaN after a failed calculation): {element name: value}
+        self._orbit_at: Dict[str, object] = {}
+        self._twiss_at: Dict[str, object] = {}
+
+    def add_element_views(self, views) -> None:
+        """``views``: each has ``elements`` (lattice element names) and
+        ``update(orbit, twiss)``, called with ``{name: position}`` and
+        ``{name: twiss}`` of its elements after each new orbit or optics
+        (positions with ``x``, ``y`` [m]; twiss with ``x`` / ``y`` ``.beta``,
+        ``.alpha``; NaN without a closed orbit)"""
+        self.element_views.extend(views)
+        self.update_element_views()
+
+    def update_element_views(self) -> None:
+        for view in self.element_views:
+            view.update(
+                {name: self._orbit_at[name] for name in view.elements if name in self._orbit_at},
+                {name: self._twiss_at[name] for name in view.elements if name in self._twiss_at},
+            )
 
     def update_process_variables(
         self, variables: Dict[ReadCommand, pythonSoftIoc.RecordWrapper]
@@ -179,7 +210,9 @@ class View(ViewInterface):
                 )
                 self.set_beam_current(0.0)
                 return
+            # copies of the positions too: the cached ones stay the last good data
             value = _copy(ref_value)
+            value.track = [_copy(pos) for pos in ref_value.track]
             for pos in value.track:
                 pos.x = pos.y = math.nan
         else:
@@ -221,17 +254,9 @@ class View(ViewInterface):
             if not found:
                 self.set_beam_current(0.0)
 
-            # PVA NTTable
-            if self.orbit_server is not None:
-                try:
-                    # BPM readings are in nanometer
-                    self.orbit_server.push(
-                        x=[v * 1e9 for v in x_vals],
-                        y=[v * 1e9 for v in y_vals],
-                    names=names
-                    )
-                except Exception as exc:
-                    logger.error("OrbitTwinServer.push failed: %s", exc)
+            self.update_monitors(value.track)
+            self._orbit_at = {pos.fam_name: pos for pos in value.track}
+            self.update_element_views()
         else:
             raise AssertionError(f"Don't know track property {var.property}")
 
@@ -240,6 +265,59 @@ class View(ViewInterface):
         for rc, record in self.process_variables.items():
             if rc.id == "beam_current":
                 record.set(value)
+
+    def update_monitors(self, track) -> None:
+        """What the beam position monitors measure of the track: their records
+        (``update_bpms``) and the BPM structure (``ORBITCC:rdBpm``)
+
+        A view whose monitors see the beam only when it passes (single pass,
+        e.g. a transfer line fired on demand) overrides this.
+        """
+        track = self._add_noise_if_active(track)
+        self.update_bpms(track)
+        # PVA NTTable
+        if self.orbit_server is not None:
+            try:
+                # BPM readings are in nanometer
+                self.orbit_server.push(
+                    x=[pos.x * 1e9 for pos in track],
+                    y=[pos.y * 1e9 for pos in track],
+                    names=[pos.fam_name for pos in track],
+                )
+            except Exception as exc:
+                logger.error("OrbitTwinServer.push failed: %s", exc)
+
+    def republish_monitors(self) -> None:
+        """What the monitors measure of the latest track again, e.g. after the
+        noise was switched on or off (nothing before the first track)"""
+        latest = self.last_data_cache.get(ReadCommand("track", "pos"))
+        if latest is not None:
+            self.update_monitors(latest.track)
+
+    def _add_noise_if_active(self, track):
+        """``track`` as the monitors measure it: with ``bpm_noise`` [m] (one
+        sample per position and plane, drawn at once for each plane), the
+        model's ``track`` itself without"""
+        if self.bpm_noise is None or not self.bpm_noise.active:
+            return track
+        xs = self.bpm_noise.apply([pos.x for pos in track])
+        ys = self.bpm_noise.apply([pos.y for pos in track])
+        noisy = []
+        for pos, x, y in zip(track, xs, ys):
+            pos = _copy(pos)
+            pos.x, pos.y = float(x), float(y)
+            noisy.append(pos)
+        return noisy
+
+    def update_bpms(self, track) -> None:
+        """``<bpm>:signal:sa:X`` / ``Y`` [mm] of the BPMs in the track"""
+        for pos in track:
+            if pos.fam_name not in self.bpms:
+                continue
+            for plane, value in (("x", pos.x), ("y", pos.y)):
+                rec = self.process_variables.get(ReadCommand(id=pos.fam_name, property=plane))
+                if rec is not None:
+                    rec.set(value * M2MM)
 
     def update_turn_by_turn(self, var: ReadCommand, pkg):
         assert (
@@ -295,6 +373,24 @@ class View(ViewInterface):
         raise KeyError("no master clock record (master_clock:freq or master_clock:reference_frequency)")
 
     def update_tune(self, var: ReadCommand, pkg):
+        """Sets the tunes from the twiss, then counts ``TUNEZR:count`` up
+
+        The count goes up once per computation, also when it gave no
+        tunes (NaN): a client that changed a magnet waits for it to move,
+        then reads the tunes, the orbit and the optics of that change.
+        """
+        try:
+            self._set_tunes(var, pkg)
+        finally:
+            self._count_up(ReadCommand(id="tune", property="count"))
+
+    def _count_up(self, var: ReadCommand):
+        """the counter ``var`` one up, if this twin serves it"""
+        rec = self.process_variables.get(var)
+        if rec is not None:
+            rec.set((rec.get() or 0) + 1)
+
+    def _set_tunes(self, var: ReadCommand, pkg):
         assert (
             var.id == "twiss"
         ), f"Only prepared to extract tune from 'twiss' but got {var}"
@@ -362,8 +458,11 @@ class View(ViewInterface):
                     self.__class__.__name__
                 )
                 return
+            # copies of the entries too: the cached ones stay the last good data
             value = _copy(ref_value)
+            value.twiss = [_copy(item) for item in ref_value.twiss]
             for item in value.twiss:
+                item.x, item.y = _copy(item.x), _copy(item.y)
                 for vals_plane in item.x, item.y:
                     vals_plane.beta = vals_plane.alpha = vals_plane.mu = math.nan
             del item, vals_plane
@@ -392,6 +491,9 @@ class View(ViewInterface):
         twiss_uids = [pos.uid for pos in value.twiss]
         assert_epics_string_lengths(twiss_uids, context="twiss uids")
         rw_names.set(twiss_uids)
+
+        self._twiss_at = {pos.fam_name: pos for pos in value.twiss}
+        self.update_element_views()
 
         pi2 = 2 * math.pi
 

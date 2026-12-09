@@ -3,8 +3,8 @@
 The twin's own set up (``assemble``, ``initialise_pvs``) with a recording
 builder: the storage ring serves exactly its PVs as the ring twin
 (``bessyii/pv_list.md``), the transfer line its supplies, magnets and monitors
-up to the septum exit under machine names (``bessytl/pv_list.md``) and its
-model PVs under ``TL:``, the hand over its PVs (``bessyii_injection/pv_list.md``).
+up to the septum exit with the names of the transfer line twin (devices:
+machine names, model: ``TL:``, ``bessytl/pv_list.md``), the hand over its PVs (``bessyii_injection/pv_list.md``).
 Every magnet of ring and line has ``Cm:set``, ``Cm:rdbk``, ``im:I``,
 ``x:set`` and ``y:set``.
 """
@@ -52,10 +52,12 @@ def line_device_pvs(monitors):
     out = set()
     for group, devices in pv_list_md.group_devices(path).items():
         section = group.split(" / ")[0]
-        placeholder = {"Power supplies": "supply", "Monitors": "monitor"}.get(section)
+        placeholder = {"Power supplies": "supply"}.get(section)
         if section.startswith("Magnets"):
             placeholder = "magnet"
-        if placeholder == "monitor":
+        if section == "Monitors":
+            # screens <screen>:image, ..., BPMs and striplines <bpm>:signal:sa:X / Y
+            placeholder = "screen" if group.split(" / ")[1].startswith("FOM") else "bpm"
             devices = [d for d in devices if d in monitors]
         if placeholder:
             out |= {f"{d}:{f}" for d in devices for f in fields[placeholder]}
@@ -63,9 +65,12 @@ def line_device_pvs(monitors):
 
 
 def line_model_pvs():
-    """the transfer line twin's soft IOC model PVs, under TL:"""
+    """the transfer line twin's soft IOC model PVs: the same names (TL:...);
+    its BPM noise (noise:bpm:sa:...) is the ring's here, one for both"""
     _, named, _ = pv_list_md.read(pv_list("bessytl"))
-    return {f"TL:{pv}" for pv in named}
+    model = {pv for pv in named if pv.startswith("TL:")}
+    assert model and all(pv.startswith("noise:bpm:sa:") for pv in named - model), sorted(named - model)[:5]
+    return model
 
 
 def handover_pvs():
@@ -77,7 +82,7 @@ def handover_pvs():
 
 def test_ring_pvs_as_the_ring_twin(twin_and_pvs):
     _, pvs = twin_and_pvs
-    expected = expected_from_pv_list(pv_list("bessyii"))
+    expected = expected_from_pv_list(pv_list("bessyii"), turn_by_turn=False)
     assert not expected - pvs, f"ring PVs not served: {sorted(expected - pvs)[:10]}"
 
 
@@ -101,7 +106,7 @@ def test_line_devices_and_model(twin_and_pvs):
 
 def test_pvs_are_exactly_the_parts(twin_and_pvs):
     twin, pvs = twin_and_pvs
-    ring = expected_from_pv_list(pv_list("bessyii"))
+    ring = expected_from_pv_list(pv_list("bessyii"), turn_by_turn=False)
     line_dev = line_device_pvs(twin.line_monitors)
     line_model = line_model_pvs()
     handover = handover_pvs()

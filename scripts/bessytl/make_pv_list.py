@@ -9,7 +9,8 @@ plane), the monitors (FOMs, BPMs, striplines), then the virtual devices
 what a write does, the protocol (CA and PVA for the soft IOC's records, PVA
 only for the twin's p4p server; measured: pvlist per server and caget) and
 whether the PV exists on the machine. PV names are given without the twin's
-prefix (``DT4ACC_PREFIX``, e.g. ``TL:Q1PT:set``).
+prefix (``DT4ACC_PREFIX``). The model (trajectory, optics, emittance, survey,
+BPM structures) is under ``TL:``, as in the injection twin.
 
     scripts/bessyii/dump_twin_pvs.sh <dump>       # with the twin running
     python scripts/bessytl/make_pv_list.py <dump>
@@ -44,44 +45,83 @@ STEERER_FIELDS = [("Cm:set", "kick setpoint (rad)", ACTS, NO),
                   ("im:I", "driving current (A)", NONE, NO),
                   ("x:set", "offset: a steerer cannot be moved", NONE, NO),
                   ("y:set", "offset: a steerer cannot be moved", NONE, NO)]
+BEND_FIELDS = [("Cm:set", "bending angle setpoint (rad)", ACTS, NO),
+               ("Cm:rdbk", "bending angle readback (rad), follows its supply", RO, NO),
+               ("im:I", "driving current (A)", NONE, NO),
+               ("x:set", "offset: a bend cannot be moved in the twin", NONE, NO),
+               ("y:set", "offset: a bend cannot be moved in the twin", NONE, NO)]
 TYPES = [("Quadrupole", "Quadrupoles", QUAD_FIELDS),
          ("Steerer:H", "Horizontal steerers", STEERER_FIELDS),
-         ("Steerer:V", "Vertical steerers", STEERER_FIELDS)]
+         ("Steerer:V", "Vertical steerers", STEERER_FIELDS),
+         ("Bend", "Bends", BEND_FIELDS)]
 
-MONITOR_FIELDS = [("x", "horizontal beam position (mm)", RO, NO),
-                  ("y", "vertical beam position (mm)", RO, NO)]
+#: screens: an image of the beam spot (custom_facility/bessytl/screens.py)
+SCREEN_FIELDS = [("image", "image of the beam spot: image:height rows of image:width pixels, row 0 at the top (+y),"
+                           " fraction of the beam per pixel", RO, NO),
+                 ("image:width", "pixels per row", RO, NO),
+                 ("image:height", "rows", RO, NO),
+                 ("image:pixel", "pixel size (mm)", RO, NO),
+                 ("x", "beam centre, horizontal (mm)", RO, NO),
+                 ("y", "beam centre, vertical (mm)", RO, NO),
+                 ("sigma:x", "beam size, horizontal (mm): sqrt(emittance beta)", RO, NO),
+                 ("sigma:y", "beam size, vertical (mm): sqrt(emittance beta)", RO, NO),
+                 ("mode", "what the screen does with the beam: Out (retracted, no image), Observe (default: shows it,"
+                          " the beam passes), Stop (shows it, the monitors after it see no beam)", ACTS, NO)]
+#: BPMs and striplines: named as the BPM system (dt4acc.custom_epics.ioc.bpm_pvs)
+BPM_FIELDS = [("signal:sa:X", "horizontal beam position (mm)", RO, SIMILAR),
+              ("signal:sa:Y", "vertical beam position (mm)", RO, SIMILAR)]
 MONITORS = [("FOMZ", "FOMs (screens)"), ("BPMZ", "Beam position monitors"), ("SLZ", "Striplines (beam position monitors of another geometry)")]
 
 # virtual devices: (section, [(pv, description, write, machine)]); a PV the dump lacks is left out
 VIRTUAL = [
     ("BPMs (structures)", [
-        ("ORBITCC:rdBpm", "BPMZ* positions (nm), structure (BPM, X, Y, ...)", RO, NO),
-        ("ORBITCC:rdModel", "model optics at the BPMs, structure (SPos, beta, ...)", RO, NO),
+        ("TL:ORBITCC:rdBpm", "BPMZ* and striplines SLZ* positions, in lattice order (nm), structure (BPM, X, Y, ...)", RO, NO),
+        ("TL:ORBITCC:rdModel", "model optics at the BPMs, structure (SPos, beta, ...)", RO, NO),
     ]),
     ("Trajectory (every lattice element and the exit of the line)", [
-        ("beam:orbit:x", "horizontal position (m)", RO, NO),
-        ("beam:orbit:y", "vertical position (m)", RO, NO),
-        ("beam:orbit:found", "trajectory computed", RO, NO),
-        ("beam:orbit:names", "element names (last: KIK4D1R:exit)", RO, NO),
-        ("beam:orbit:uids", "element ids", RO, NO),
-        ("beam:orbit:x0", "not updated", RO, NO),
+        ("TL:beam:orbit:x", "horizontal position (m)", RO, NO),
+        ("TL:beam:orbit:y", "vertical position (m)", RO, NO),
+        ("TL:beam:orbit:found", "trajectory computed", RO, NO),
+        ("TL:beam:orbit:names", "element names (last: KIK4D1R:exit)", RO, NO),
+        ("TL:beam:orbit:uids", "element ids", RO, NO),
+        ("TL:beam:orbit:x0", "not updated", RO, NO),
     ]),
     ("Optics (every lattice element and the exit of the line)", [
-        ("beam:twiss:x:beta", "horizontal beta (m)", RO, NO),
-        ("beam:twiss:y:beta", "vertical beta (m)", RO, NO),
-        ("beam:twiss:x:alpha", "horizontal alpha", RO, NO),
-        ("beam:twiss:y:alpha", "vertical alpha", RO, NO),
-        ("beam:twiss:x:nu", "horizontal phase advance / 2π", RO, NO),
-        ("beam:twiss:y:nu", "vertical phase advance / 2π", RO, NO),
-        ("beam:twiss:x:tune", "not updated: a line has no tune", RO, NO),
-        ("beam:twiss:y:tune", "not updated: a line has no tune", RO, NO),
-        ("beam:twiss:names", "element names", RO, NO),
-        ("beam:twiss:uids", "element ids", RO, NO),
+        ("TL:beam:twiss:x:beta", "horizontal beta (m)", RO, NO),
+        ("TL:beam:twiss:y:beta", "vertical beta (m)", RO, NO),
+        ("TL:beam:twiss:x:alpha", "horizontal alpha", RO, NO),
+        ("TL:beam:twiss:y:alpha", "vertical alpha", RO, NO),
+        ("TL:beam:twiss:x:nu", "horizontal phase advance / 2π", RO, NO),
+        ("TL:beam:twiss:y:nu", "vertical phase advance / 2π", RO, NO),
+        ("TL:beam:twiss:x:tune", "not updated: a line has no tune", RO, NO),
+        ("TL:beam:twiss:y:tune", "not updated: a line has no tune", RO, NO),
+        ("TL:beam:twiss:names", "element names", RO, NO),
+        ("TL:beam:twiss:uids", "element ids", RO, NO),
+    ]),
+    ("Beam", [
+        ("TL:beam:emittance:x", "horizontal emittance of the beam (m rad), for the screens' images; placeholder", ACTS, NO),
+        ("TL:beam:emittance:y", "vertical emittance of the beam (m rad), for the screens' images; placeholder", ACTS, NO),
+    ]),
+    ("Artificial screen (#76)", [
+        ("TL:screen:element", "artificial screen: the element it is at, a name of the line (empty: nowhere, the start); a name the line does not have rejects the write", ACTS, NO),
+        ("TL:screen:mode", "artificial screen: Out (the start), Observe or Stop, as <screen>:mode", ACTS, NO),
+        ("TL:screen:x", "artificial screen: beam centre, horizontal (mm)", RO, NO),
+        ("TL:screen:y", "artificial screen: beam centre, vertical (mm)", RO, NO),
+        ("TL:screen:sigma:x", "artificial screen: beam size, horizontal (mm)", RO, NO),
+        ("TL:screen:sigma:y", "artificial screen: beam size, vertical (mm)", RO, NO),
+        ("TL:screen:image", "artificial screen: image of the beam spot, as <screen>:image", RO, NO),
+        ("TL:screen:image:width", "pixels per row", RO, NO),
+        ("TL:screen:image:height", "rows", RO, NO),
+        ("TL:screen:image:pixel", "pixel size (mm)", RO, NO),
     ]),
     ("Survey", [
-        ("survey:s", "position along the line (m)", RO, NO),
-        ("survey:names", "element names", RO, NO),
-        ("survey:uids", "element ids", RO, NO),
+        ("TL:survey:s", "position along the line (m)", RO, NO),
+        ("TL:survey:names", "element names", RO, NO),
+        ("TL:survey:uids", "element ids", RO, NO),
+    ]),
+    ("Noise on the BPMs' readings (#82): without `TL:`, `<P>:noise:bpm:sa:*`", [
+        ("noise:bpm:sa:enable", "noise on the BPMs' and striplines' readings (<bpm>:signal:sa:X / Y): On / Off (default)", ACTS, NO),
+        ("noise:bpm:sa:sigma", "its standard deviation (mm), Gaussian; placeholder 0.001", ACTS, NO),
     ]),
 ]
 
@@ -91,15 +131,18 @@ HEADER = """\
 What the dt4acc BESSY II transfer line twin serves: {n} PVs, with a short description each.
 No values: read them from a running twin. Generated by `scripts/bessytl/make_pv_list.py`
 from a running twin (`scripts/bessyii/dump_twin_pvs.sh`). Names are given without the
-twin's prefix: the IOC prepends `DT4ACC_PREFIX`, e.g. `TL:Q1PT:set`.
+twin's prefix: the IOC prepends `DT4ACC_PREFIX`, e.g. `<P>:Q1PT:set`. Devices keep their
+machine names; the line's model is under `TL:` (`TL:beam:orbit:x`, `TL:ORBITCC:rdBpm`), the
+same names as in the injection twin.
 
 > **Not every PV here exists on the real machine.** Supplies and monitors are named after
 > the machine's devices, but their PV names and formats are not checked against the
 > machine. Magnet PVs, the trajectory and optics along the line and the survey exist only
 > in the twin. Check a PV on the machine before using it there.
 
-> The beam entering the line is a placeholder (`resources/input/twiss_in.yaml`): monitors
-> read 0 until a steerer is set, the optics are those of an assumed entering beam.
+> The beam entering the line is a placeholder (`resources/input/twiss_in.yaml`, the emittance
+> `TL:beam:emittance:*`): monitors read 0 until a steerer is set, the optics and the
+> screens' beam size are those of an assumed entering beam.
 
 Columns:
 
@@ -171,7 +214,7 @@ def main(a):
 
     def group(title, fields, devices, placeholder, names=None):
         """Field table (one protocol per field over all devices) and the device names."""
-        out = [f"#### {title} ({len(devices)})", "", *TABLE_HEAD]
+        out = [f"### {title} ({len(devices)})", "", *TABLE_HEAD]
         for f, desc, write, machine in fields:
             pvs = [f"{d}:{f}" for d in devices]
             missing = [pv for pv in pvs if pv not in proto]
@@ -183,8 +226,10 @@ def main(a):
         return out + ["", "```text", *listed, "```", ""]
 
     lines = [HEADER.format(n=len(proto)), "## Power supplies", "",
-             "One supply drives one magnet (the Liaison Manager's tables). These are the PVs",
-             "to set the line with.", ""]
+             "One supply drives one magnet, B1PT the two bends B1M1T and B1M2T (the Liaison",
+             "Manager's tables). These are the PVs to set the line with. A bend's current",
+             "sets its field error (PolynomB[0]): the design angle at the operating current",
+             "(B1PT 232.75 A, B2PT 1.486 A), the beam bent more or less at another current.", ""]
     for key, title, _ in TYPES:
         devs = sorted((d for d, t in supplies.items() if t == key and d in devices_with_pvs), key=number)
         lines += group(title, SUPPLY_FIELDS, devs, "<supply>")
@@ -199,18 +244,24 @@ def main(a):
 
     lines += ["## Monitors", "",
               "Beam position at each monitor of the lattice, in lattice order: the trajectory of",
-              "the beam entering the line.", ""]
+              "the beam entering the line. BPMs and striplines are named as the BPM system",
+              "(`<bpm>:signal:sa:X` / `Y`). Screens are no BPMs: they show an image of the beam",
+              "spot, from its centre (the trajectory) and its size (the emittance and beta at the",
+              "screen).", ""]
     monitor_devs = [d for d in devices_with_pvs if any(d.startswith(m) for m, _ in MONITORS)]
     for stem, title in MONITORS:
         devs = sorted((d for d in monitor_devs if d.startswith(stem)), key=lambda d: (d.endswith("R"), number(d)))
         if devs:
-            lines += group(title, MONITOR_FIELDS, devs, "<monitor>")
+            if stem == "FOMZ":
+                lines += group(title, SCREEN_FIELDS, devs, "<screen>")
+            else:
+                lines += group(title, BPM_FIELDS, devs, "<bpm>")
 
     lines += ["## Virtual devices", "", "Computed by the twin from the lattice.", ""]
     for title, pvdescs in VIRTUAL:
         rows = [r for r in pvdescs if r[0] in proto]
         if rows:
-            lines += [f"#### {title}", "", *TABLE_HEAD,
+            lines += [f"### {title}", "", *TABLE_HEAD,
                       *[row(pv, d, w, proto[pv], m) for pv, d, w, m in rows], ""]
             seen.update(r[0] for r in rows)
 

@@ -3,7 +3,8 @@ import getpass
 import logging
 import os
 from importlib import resources
-from typing import Dict, Any
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
 
 from softioc import builder, softioc
 
@@ -27,13 +28,34 @@ from dt4acc.custom_epics.ioc.pv_setup import (
     initialize_beam_current_pvs,
     initialize_calculation_state_pvs,
 )
-from dt4acc.custom_facility.bessyii.provide_lattice import provide_backend_encapsulating_lattice
+from dt4acc.custom_epics.ioc.bpm_pvs import initialize_bpm_pvs
+from dt4acc.custom_epics.ioc.noise_pvs import initialize_bpm_noise_pvs
+from dt4acc.core.bl import random_numbers
+from dt4acc.core.bl.noise import BpmNoise, GaussianAdditiveNoise
+from dt4acc.custom_facility.bessyii.provide_lattice import (
+    LATTICE_FILE,
+    bessyii_pyat_lattice,
+    provide_backend,
+    provide_lattice,
+)
+from dt4acc.custom_epics.ioc.lattice_pvs import (
+    LatticeSwitch,
+    after_load_refresh,
+    initialize_lattice_pvs,
+    replacement_check,
+    required_elements,
+)
 from dt4acc_lib.bl.command_rewritter import CommandRewriter
 from dt4acc_lib.model.utils.command import ReadCommand
 from dt4acc.custom_epics.ioc.orbit_pva import OrbitTwinServer
 from dt4acc.custom_epics.ioc.controller import dispatcher
 from dt4acc.custom_epics.ioc.view import View
 from dt4acc.custom_facility.bessyii.liasion_translator_setup import load_managers
+from dt4acc.core.bl.turn_by_turn import RingTurnByTurn, ring_monitors
+from dt4acc.custom_epics.ioc.turn_by_turn import TurnByTurnPVs, hook_track_updates
+from dt4acc.custom_epics.ioc.pinhole_pvs import BeamEmittance, RingEmittancePVs, hook_emittance, initialize_pinhole_pvs
+from dt4acc.custom_facility.bessyii.pinholes import PINHOLE_FAMILY, pinholes
+from dt4acc_lib.pyat_simulator.simulator_backend import SimulatorBackend
 
 logging.basicConfig(level=logging.WARNING)
 logging.getLogger("dt4acc_lib").setLevel(level=logging.WARNING)
@@ -46,6 +68,8 @@ logger = logging.getLogger("dt4acc-bessyii")
 ACCELERATOR_SETUP = ("custom_epics", "data", "standard", "accelerator_setup.json")
 #: beam current as on the machine [mA]; ``MDIZ3T5G:current`` (initialize_other_pvs) kept too
 BEAM_CURRENT_PV = "TOPUPCC:rdCur"
+#: the ring's BPMs: its monitors named so (the lattice has other monitors too)
+BPM_PREFIX = "BPMZ"
 
 
 async def main():
@@ -64,7 +88,8 @@ async def main():
         * handle delayed execution
 
     """
-    backend = provide_backend_encapsulating_lattice()
+    lattice = provide_lattice()
+    backend = provide_backend(lattice)
     _, lm, ts, _ = load_managers()
 
     command_rewriter = CommandRewriter(liaison_manager=lm, translation_service=ts)
@@ -90,7 +115,12 @@ async def main():
     )
 
     orbit_server.start()
-    view = View(orbit_server=orbit_server)
+    bpms = ring_monitors(backend, BPM_PREFIX)
+    # the twin's random numbers, made now: a bad DT4ACC_SEED stops the twin here
+    random_numbers.generator()
+    # noise on the BPMs' readings: off at start (noise:bpm:...)
+    noise = BpmNoise()
+    view = View(orbit_server=orbit_server, bpms=bpms, bpm_noise=noise.sa)
 
     controller = Controller(
         name="epics-delegate-ctrller",
@@ -108,8 +138,19 @@ async def main():
         builder.SetDeviceName(prefix)
 
     view.update_process_variables(
-        await initialise_pvs(builder=builder, controller=controller)
+        await initialise_pvs(builder=builder, controller=controller, bpms=bpms)
     )
+    view.update_process_variables(
+        initialise_lattice_pvs(builder, backend=backend, lattice=lattice, liaison_manager=lm,
+                               controller=controller, view=view, bpms=bpms)
+    )
+    # turn by turn data at the BPMs, recomputed after each new closed orbit
+    tbt = initialise_turn_by_turn_pvs(builder, backend, bpms, noise=noise.tbt)
+    hook_track_updates(view, tbt)
+    initialize_bpm_noise_pvs(noise, builder=builder, on_change={"sa": view.republish_monitors, "tbt": tbt.trigger})
+    # pinhole cameras: views of their elements, the view hands them the orbit and optics there;
+    # the emittance is calculated after each new closed orbit
+    initialise_pinhole_pvs(builder, view, backend)
     # Extra reads at startup
     await read_and_dispatch(
         controller=controller,
@@ -122,13 +163,14 @@ async def main():
 
 
 async def initialise_pvs(
-    builder, controller: ControllerInterface
+    builder, controller: ControllerInterface, bpms: Sequence[str]
 ) -> Dict[ReadCommand, Any]:
     """PVs of the storage ring
 
     Supplies (``<supply>:set``, ``<supply>:rdbk``) and the magnets they drive
     (``<magnet>:Cm:set``, ``Cm:rdbk``, ``im:I``, ``x:set``, ``y:set``) from the
-    device database, master clock and cavities, then the model PVs. The PV
+    device database, master clock and cavities, the ``bpms``' slow
+    acquisition (``<bpm>:signal:sa:X`` / ``Y``), then the model PVs. The PV
     names are the twin's interface (``pv_list.md``,
     ``tests/bessyii/test_ring_pvs.py``).
     """
@@ -138,6 +180,7 @@ async def initialise_pvs(
         **await initialize_master_clock_pvs(builder, controller=controller),
         **await initialize_cavity_pvs(builder, controller=controller),
         **await initialize_power_converter_pvs(builder, controller=controller),
+        **initialize_bpm_pvs(bpms, builder=builder),
         **initialize_machine_info_pvs(builder, n_ref_buckets=400),
         **initialize_survey_info_pvs(builder),
         **initialize_orbit_object_pvs(builder),
@@ -149,6 +192,57 @@ async def initialise_pvs(
         **initialize_calculation_state_pvs(builder, controller),
     }
 
+
+def initialise_lattice_pvs(builder, *, backend, lattice, liaison_manager, controller, view, bpms):
+    """``simulator_ring:lattice`` (``:message``): a lattice with small
+    differences (e.g. the wavelength shifters inserted), loaded at run time
+    from :func:`lattice_directory` (#81); after a load the settings' and the
+    model's PVs follow the new lattice"""
+    return initialize_lattice_pvs(builder, LatticeSwitch(
+        backend=backend,
+        lattice_dir=lattice_directory(),
+        load_file=bessyii_pyat_lattice,
+        start_lattice=lattice,
+        check=replacement_check(lattice, required_elements(liaison_manager, lattice, bpms)),
+        after_load=after_load_refresh(
+            controller, view, [ReadCommand("survey", "s")] + list(controller.default_delayed_reads)
+        ),
+    ))
+
+
+def lattice_directory() -> Path:
+    """Where ``simulator_ring:lattice`` loads lattices from: ``DT4ACC_LATTICE_DIR``,
+    else the directory of the bundled lattice"""
+    configured = os.environ.get("DT4ACC_LATTICE_DIR")
+    if configured:
+        return Path(configured)
+    return Path(str(resources.files("dt4acc").joinpath(LATTICE_FILE))).parent
+
+
+def initialise_turn_by_turn_pvs(
+    builder, backend: SimulatorBackend, bpms: Sequence[str], noise: Optional[GaussianAdditiveNoise] = None
+) -> TurnByTurnPVs:
+    """Turn by turn PVs of the ring alone (``TBT:...``, ``<bpm>:signal:tbt:X`` / ``Y``),
+    :mod:`dt4acc.core.bl.turn_by_turn`
+
+    Not part of :func:`initialise_pvs`: the injection twin uses those and
+    serves the BPMs' turn by turn data of its own hand over.
+    """
+    return TurnByTurnPVs(RingTurnByTurn(backend, bpms), builder=builder, noise=noise)
+
+
+def initialise_pinhole_pvs(builder, view, backend: SimulatorBackend) -> RingEmittancePVs:
+    """The pinhole cameras (``PINH...``: the yellow pages' family
+    ``pinhole_cameras``), views of their elements handed to ``view``, and the
+    stored beam's emittance (``beam:emittance:x`` / ``y``), calculated from
+    ``backend``'s lattice after each new closed orbit; also served by the
+    injection twin"""
+    yellow_pages = load_managers()[0]
+    emittance = RingEmittancePVs(lambda: backend.acc.acc, BeamEmittance(), builder=builder)
+    cameras = pinholes(yellow_pages.get(PINHOLE_FAMILY))
+    view.add_element_views(initialize_pinhole_pvs(cameras, emittance.emittance, builder=builder))
+    hook_emittance(view, emittance)
+    return emittance
 
 
 def run():

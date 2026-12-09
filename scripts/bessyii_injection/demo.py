@@ -1,5 +1,5 @@
 """Walk through a running BESSY II injection twin: change one thing at a time,
-say what to expect, show what came out
+fire a shot (``INJ:trigger``), say what to expect, show what came out
 
 Run it next to ``live_plot.py`` to watch each step. Every value it changes is
 put back at the end.
@@ -8,11 +8,13 @@ put back at the end.
     DT4ACC_PREFIX=<P> python scripts/bessyii_injection/demo.py --no-wait
 """
 import argparse
+import getpass
 import os
-import time
 
 import numpy as np
 from p4p.client.thread import Context
+
+from dt4acc.custom_facility.bessyii_injection.mockup import InjectionMockup
 
 STEPS = [
     ("start", [], "Line not steered, geometry 0: the beam enters the ring on its axis and stays close "
@@ -24,7 +26,9 @@ STEPS = [
     ("injection geometry", [("INJ:geometry:x", -2e-3), ("INJ:geometry:xp", 1e-4)],
      "The line's axis 2 mm inside / 0.1 mrad against the ring's axis: the injected beam is shifted by "
      "that, the oscillation in the ring grows; the line itself does not change."),
-    ("more turns", [("INJ:n_turns", 5)], "Track 5 turns: the plot shows 5 ring circumferences."),
+    ("more turns", [("INJ:n_turns", 5)],
+     "Track the injected beam over 5 ring turns (INJ:n_turns: turns per shot, not shots): the plot shows "
+     "5 ring circumferences."),
     ("change the ring", [("Q1PDR:set", None)],
      "Ring quadrupole supply Q1PDR +1 %: the horizontal tune moves from .85 to about .96, close to an "
      "integer: the oscillation of the injected beam (3 mm off) grows turn by turn and the beam is lost "
@@ -36,7 +40,8 @@ STEPS = [
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--prefix", default=os.environ.get("DT4ACC_PREFIX", ""))
+    p.add_argument("--prefix", default=os.environ.get("DT4ACC_PREFIX", getpass.getuser()),
+                   help="PV prefix of the twin, as the twin: DT4ACC_PREFIX, else the user name")
     p.add_argument("--no-wait", action="store_true", help="do not wait for Enter between steps")
     a = p.parse_args()
     ctx = Context("pva", nt=False)
@@ -47,25 +52,20 @@ def main():
     def get(name):
         return ctx.get(pv(name), timeout=5).value
 
-    def wait_for_hand_over(before):
-        t0 = time.time()
-        while int(get("INJ:count")) <= before and time.time() - t0 < 30:
-            time.sleep(0.2)
-        time.sleep(1.0)
+    injection = InjectionMockup(prefix=a.prefix, ctx=ctx)
 
     originals = {}
     for title, changes, expect in STEPS:
         print(f"\n== {title}\n   expect: {expect}")
         if not a.no_wait:
             input("   [Enter] ")
-        count = int(get("INJ:count"))
         for name, value in changes:
             originals.setdefault(name, float(get(name)))
             value = originals[name] * 1.01 if value is None else value
             print(f"   {name} = {value:g}")
             ctx.put(pv(name), value)
-        if changes:
-            wait_for_hand_over(count)
+        print("   INJ:trigger = 1 (a shot)")
+        injection.shot()
         n_turns = int(get("INJ:n_turns"))
         x = np.asarray(get("INJ:tbt:x"))
         n_bpm = len(get("INJ:tbt:names"))
