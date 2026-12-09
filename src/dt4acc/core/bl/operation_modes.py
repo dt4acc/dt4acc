@@ -88,7 +88,10 @@ def load_operation_modes(path: Path) -> OperationModes:
     with a ValueError that names the file and the mode"""
     path = Path(path)
     text = path.read_text()
-    data = json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
+    try:
+        data = json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
+    except (ValueError, yaml.YAMLError) as exc:
+        raise ValueError(f"{path}: not a valid {'JSON' if path.suffix == '.json' else 'YAML'} file: {exc}") from None
     if not isinstance(data, dict) or not isinstance(data.get("modes"), dict) or not data["modes"]:
         raise ValueError(f"{path}: expected a 'modes' mapping with at least one mode")
 

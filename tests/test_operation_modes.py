@@ -63,6 +63,7 @@ def test_no_name_and_no_default_is_refused(tmp_path):
 
 @pytest.mark.parametrize("text, match", [
     ("modes: {}\n", "at least one mode"),
+    ("modes:\n  a: [a.m\n", "not a valid YAML file"),
     ("other: 1\n", "'modes' mapping"),
     ("modes:\n  a: {description: x}\n", "has no lattice"),
     ("default: b\nmodes:\n  a: a.m\n", "default mode 'b'"),
@@ -109,3 +110,10 @@ def test_quoted_yaml_words_are_names(tmp_path):
     modes = load_operation_modes(path)
     assert modes.names() == ["on", "off"] and modes.select().lattice == tmp_path / "off.m"
     assert modes.select().description == ""
+
+
+def test_a_broken_json_file_is_refused(tmp_path):
+    path = tmp_path / "modes.json"
+    path.write_text('{"modes": ')
+    with pytest.raises(ValueError, match="not a valid JSON file"):
+        load_operation_modes(path)
