@@ -127,9 +127,27 @@ What else to read:
 | `TUNEZR:rdH` / `rdV` | tune frequency (the unit says kHz, the value is in MHz: 1.059) |
 | `ORBITCC:rdBpm` | all BPMs as one structure, `pvget` only |
 | `TUNEZR:count` | goes up once per computation: after a `caput`, wait until it moves, then read the orbit and tunes |
+| `TOPUPCC:rdCur`, `MDIZ3T5G:current` | beam current [mA]: 300 while the beam is stored, 0 when it is lost (below) |
+| `beam:orbit:found` | 1 while there is a closed orbit |
 
 Magnets (`<magnet>:Cm:set`, `x:set`, `y:set`) exist only in the twin, for debugging.
 All PVs, and which exist on the machine: [pv_list.md](pv_list.md).
+
+### Beam current: when is the beam lost
+
+300 mA while the beam is stored, else 0. Stored means: there is a closed orbit, and
+particles on it and 5 beam sizes away from it (in x and in y) go 1000 turns
+around the ring without hitting the vacuum chamber. A computation takes about a second longer for this.
+
+The chamber is a **placeholder** for now: a box of ±35 mm (x) by ±15 mm (y) around
+every element (`PLACEHOLDER_APERTURE` in `provide_lattice.py`). It goes away when the
+lattice comes with its own apertures. There is no lifetime and no top-up: the current
+does not decay.
+
+| move | you should see |
+|---|---|
+| all 13 sextupole supplies ×4 | 300 -> 0 mA, `beam:orbit:found` stays 1; back -> 300 |
+| `caput BT:HS4P2D1R:set` +13 A (a ~10 mrad kick) | 0 mA, `beam:orbit:found` 0; `caput BT:simulator_ring:reinit 1` -> 300 |
 
 ### BPM readings with noise
 
@@ -484,8 +502,8 @@ With `live_plot.py` and `demo.py`, section 4. What `demo.py` gives:
 ### What the injection does not model yet
 
 Geometry and entering beam are placeholders, not measured. The kickers `KIK1D1R` ...
-`KIK4D1R` do not fire, there is no injection bump. One particle, no bunch, no
-apertures. A shot does not change the stored beam or its current. A screen that observes does not
+`KIK4D1R` do not fire, there is no injection bump. One particle, no bunch; the
+ring has the placeholder vacuum chamber only (section 3), the line none. A shot does not change the stored beam or its current. A screen that observes does not
 scatter the beam (at the machine the beam grows a little behind it).
 
 ## 8. Test the twin thoroughly
@@ -514,7 +532,8 @@ scatter the beam (at the machine the beam grows a little behind it).
    - [ ] wavelength shifters loaded (1255 elements), back with `""` (1137)
    - [ ] a wrong file name is refused, the lattice stays
    - [ ] your own lattice from `DT4ACC_LATTICE_DIR`
-   - [ ] beam loss: `Q1PDR:set 0` gives NaN, 218.458 brings the orbit back
+   - [ ] beam loss: `Q1PDR:set 0` gives NaN and 0 mA, 218.458 brings the orbit and 300 mA back
+   - [ ] beam current (section 3): sextupoles ×4 give 0 mA, back gives 300
    - [ ] injection twin: before a shot `INJ:count` is 0 and the line BPMs read 0
    - [ ] `demo.py` gives the table of section 7
 
@@ -529,9 +548,7 @@ scatter the beam (at the machine the beam grows a little behind it).
 | a lattice load gives the start lattice | `caput` without `-S` does not send the name; use `caput -S` / `caget -S` |
 | line BPMs or `tbt` do not move (injection twin) | no shot: `INJ:trigger` |
 | `caget -# N` shows 0 at the end | fewer turns than N |
-| `simulator_ring:reinit` does not bring the twin back | known: it resets the lattice, but PVs keep their old values and the model is not published. In the ring twin load `""` instead; else write one supply |
-| `beam:orbit:found` stays set after beam loss | known: look for NaN in the orbit |
-| `MDIZ3T5G:current` is 0 | the beam current is not simulated yet (issue #33) |
+| beam current 0 mA with a good orbit | particles 5 beam sizes away hit the (placeholder) chamber or are not stable; set the last change back, or `caput BT:simulator_ring:reinit 1` |
 | `CAV*:freq` does not follow `MCLKHX251C:freq` | known; it is updated at a lattice load only |
 
 Supply limits are not enforced (issue #80). The BPMs read the model exactly unless their

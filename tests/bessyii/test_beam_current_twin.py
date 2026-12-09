@@ -2,8 +2,9 @@
 ``MDIZ3T5G:current``)
 
 300 mA while the beam is stored: a closed orbit, and the particles tracked
-around it (closed orbit, +- 5 sigma in x and y) survive 1000 turns. Without
-apertures in the lattice the dynamic aperture decides:
+around it (closed orbit, +- 5 sigma in x and y) survive 1000 turns inside the
+vacuum chamber (a placeholder aperture, ``provide_lattice.PLACEHOLDER_APERTURE``,
+until the lattice has its own):
 
 * all sextupoles x 4 (through their supplies): a closed orbit, but the
   particles at +- 5 sigma in x are lost -> 0 mA; back at nominal -> 300 mA
@@ -107,7 +108,7 @@ def test_stored_at_nominal(ctx, nominal):
     assert orbit_found(ctx)
 
 
-def test_dynamic_aperture_too_small(ctx, nominal):
+def test_sextupoles_too_strong(ctx, nominal):
     supplies = sextupole_supplies()
     assert len(supplies) == 13
     start = {s: get(ctx, f"{s}:set") for s in supplies}
