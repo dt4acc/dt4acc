@@ -31,8 +31,8 @@ STEPS = [
      "5 ring circumferences."),
     ("change the ring", [("Q1PDR:set", None)],
      "Ring quadrupole supply Q1PDR +1 %: the horizontal tune moves from .85 to about .96, close to an "
-     "integer: the oscillation of the injected beam (3 mm off) grows turn by turn and the beam is lost "
-     "after 3 turns (NaN at the BPMs, INJ:survived drops to 0); the line does not change."),
+     "integer: the oscillation of the injected beam (3 mm off) grows turn by turn and the beam hits the "
+     "(placeholder) vacuum chamber in turn 3 (NaN at the BPMs, INJ:survived drops to 0); the line does not change."),
     ("steer back", [("H5PT:set", 0.0), ("INJ:geometry:x", 0.0), ("INJ:geometry:xp", 0.0)],
      "Back on axis: the oscillation is gone (the Q1PDR change stays until the end)."),
 ]
