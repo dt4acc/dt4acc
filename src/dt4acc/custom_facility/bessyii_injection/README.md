@@ -145,7 +145,7 @@ now: entering beam and geometry are placeholders):
 | none | on axis | 0 | ~0.01 mm: the beam follows the closed orbit (it differs a little from the ideal axis in 6D) |
 | `H5PT:set` 0.4 A | bends from H5MT on, -3.5 mm at 19.7 m | x -1.17 mm, x' +0.66 mrad | 6.0, 5.6 mm: betatron oscillation, a different pattern every turn |
 | + `INJ:geometry:x` -2 mm, `xp` 0.1 mrad | unchanged | x -3.17 mm, x' +0.76 mrad | 7.4, 6.6, 6.8, 7.0, 6.6 mm (5 turns) |
-| + `Q1PDR:set` +1 % | unchanged | unchanged | 7.8, 9.6, 13.4 mm, then NaN: the horizontal tune moves from .85 to ~.96, close to an integer; the oscillation grows and the beam is lost in turn 4 (`INJ:survived` 0) |
+| + `Q1PDR:set` +1 % | unchanged | unchanged | 7.8, 9.6 mm, then NaN: the horizontal tune moves from .85 to ~.96, close to an integer; the oscillation grows and the beam hits the (placeholder) vacuum chamber in turn 3 (`INJ:survived` 0) |
 | steerer and geometry back to 0 | on axis | 0 | ~0.01 mm again |
 
 ![steered: H5PT 0.4 A, geometry -2 mm, 3 turns](docs/steered.png)

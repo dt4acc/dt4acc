@@ -497,7 +497,7 @@ With `live_plot.py` and `demo.py`, section 4. What `demo.py` gives:
 | `H5PT:set 0.4` | -1.173 mm, +0.664 mrad | 6.0, 5.6: betatron oscillation |
 | + `INJ:geometry:x -0.002`, `xp 1e-4` | -3.173 mm, +0.764 mrad | 7.4, 6.6 |
 | + `INJ:n_turns 5` | the same | 7.4, 6.6, 6.8, 7.0, 6.6 |
-| + `Q1PDR:set` +1 % | the same | 7.8, 9.6, 13.4, then NaN: lost in turn 4 |
+| + `Q1PDR:set` +1 % | the same | 7.8, 9.6, then NaN: lost at the (placeholder) chamber in turn 3 |
 
 ### What the injection does not model yet
 
