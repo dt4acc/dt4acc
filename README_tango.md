@@ -227,6 +227,8 @@ modes:
 ```
 
 A relative `lattice` is found next to the modes file.
+Quote a mode name that YAML would read as something else (`"on"`, `"off"`,
+`"yes"`, `"1"`); a malformed file is refused at start, with the file and mode named.
 
 ```bash
 dt4acc_soleil --list-modes                    # the modes, the default marked

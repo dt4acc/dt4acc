@@ -66,6 +66,16 @@ def test_no_name_and_no_default_is_refused(tmp_path):
     ("other: 1\n", "'modes' mapping"),
     ("modes:\n  a: {description: x}\n", "has no lattice"),
     ("default: b\nmodes:\n  a: a.m\n", "default mode 'b'"),
+    # a lattice that is not a file name
+    ("modes:\n  a: {lattice: null}\n", "mode 'a': lattice None"),
+    ("modes:\n  a: {lattice: ''}\n", "mode 'a': lattice ''"),
+    ("modes:\n  a: {lattice: 3}\n", "mode 'a': lattice 3"),
+    ("modes:\n  a: {lattice: a.m, description: 3}\n", "description 3"),
+    # names YAML reads as something else than a text: quote them
+    ("modes:\n  on: a.m\n", "mode True is not a name: quote it"),
+    ("modes:\n  1: a.m\n", "mode 1 is not a name"),
+    ("modes:\n  null: a.m\n", "mode None is not a name"),
+    ("default: off\nmodes:\n  'off': a.m\n", "default mode False is not a name"),
 ])
 def test_malformed_files_are_refused(tmp_path, text, match):
     path = tmp_path / "modes.yaml"
@@ -91,3 +101,11 @@ def test_current_mode_comes_from_the_environment(monkeypatch):
     assert current_operation_mode() == ""
     monkeypatch.setenv(MODE_ENV, "low_chroma")
     assert current_operation_mode() == "low_chroma"
+
+
+def test_quoted_yaml_words_are_names(tmp_path):
+    path = tmp_path / "modes.yaml"
+    path.write_text("default: 'off'\nmodes:\n  'on': on.m\n  'off': {lattice: off.m, description: null}\n")
+    modes = load_operation_modes(path)
+    assert modes.names() == ["on", "off"] and modes.select().lattice == tmp_path / "off.m"
+    assert modes.select().description == ""

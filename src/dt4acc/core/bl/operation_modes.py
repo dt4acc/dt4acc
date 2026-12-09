@@ -73,8 +73,19 @@ class OperationModes:
         return "\n".join(lines)
 
 
+def _name(value, path: Path, what: str) -> str:
+    """a mode's name as written in the file: a string; YAML reads ``on``, ``off``,
+    ``yes``, ``no``, ``true``, numbers and an empty key as something else"""
+    if not isinstance(value, str) or not value:
+        raise ValueError(
+            f"{path}: {what} {value!r} is not a name: quote it in the file (e.g. \"on\": or \"1\":)"
+        )
+    return value
+
+
 def load_operation_modes(path: Path) -> OperationModes:
-    """the modes listed in ``path`` (YAML or JSON)"""
+    """the modes listed in ``path`` (YAML or JSON); anything malformed is refused
+    with a ValueError that names the file and the mode"""
     path = Path(path)
     text = path.read_text()
     data = json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
@@ -82,20 +93,30 @@ def load_operation_modes(path: Path) -> OperationModes:
         raise ValueError(f"{path}: expected a 'modes' mapping with at least one mode")
 
     modes = {}
-    for name, entry in data["modes"].items():
+    for key, entry in data["modes"].items():
+        name = _name(key, path, "mode")
         if isinstance(entry, str):
             entry = {"lattice": entry}
         if not isinstance(entry, dict) or "lattice" not in entry:
             raise ValueError(f"{path}: mode {name!r} has no lattice")
+        if not isinstance(entry["lattice"], str) or not entry["lattice"].strip():
+            raise ValueError(f"{path}: mode {name!r}: lattice {entry['lattice']!r} is not a file name")
+        description = entry.get("description")
+        if description is None:
+            description = ""
+        elif not isinstance(description, str):
+            raise ValueError(f"{path}: mode {name!r}: description {description!r} is not a text")
         lattice = Path(entry["lattice"]).expanduser()
         if not lattice.is_absolute():
             lattice = path.parent / lattice
-        modes[str(name)] = OperationMode(str(name), lattice, str(entry.get("description", "")))
+        modes[name] = OperationMode(name, lattice, description)
 
     default = data.get("default")
-    if default is not None and str(default) not in modes:
-        raise ValueError(f"{path}: default mode {default!r} is not one of {list(modes)}")
-    return OperationModes(modes, None if default is None else str(default))
+    if default is not None:
+        default = _name(default, path, "default mode")
+        if default not in modes:
+            raise ValueError(f"{path}: default mode {default!r} is not one of {list(modes)}")
+    return OperationModes(modes, default)
 
 
 def current_operation_mode() -> str:
