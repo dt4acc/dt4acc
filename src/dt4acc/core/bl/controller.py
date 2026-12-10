@@ -3,7 +3,7 @@ import itertools
 import os
 import time
 import traceback
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
 from dt4acc.core.interfaces.controller_interface import ControllerInterface
 from dt4acc.core.interfaces.view_interface import ViewInterface
@@ -26,6 +26,7 @@ class Controller(ControllerInterface):
         fast_delayed_reads: Optional[Sequence[ReadCommand]] = None,
         slow_delayed_reads: Sequence[ReadCommand] = (),
         slow_read_interval: float = 1.0,
+        slow_read_filter: Optional[Callable[[Command], bool]] = None,
     ):
         split_reads = fast_delayed_reads is not None or bool(slow_delayed_reads)
         if split_reads and default_delayed_reads:
@@ -39,6 +40,7 @@ class Controller(ControllerInterface):
             default_delayed_reads if fast_delayed_reads is None else fast_delayed_reads
         )
         self.slow_delayed_reads = list(slow_delayed_reads)
+        self.slow_read_filter = slow_read_filter
         if slow_read_interval <= 0:
             raise ValueError("slow_read_interval must be positive")
         self.slow_read_interval = slow_read_interval
@@ -137,7 +139,8 @@ class Controller(ControllerInterface):
 
         # 3. Queue delayed reads
         await self._enqueue(self.fast_delayed_reads + list(delayed_reads))
-        await self._enqueue_slow(self.slow_delayed_reads)
+        if self.slow_read_filter is None or self.slow_read_filter(cmd):
+            await self._enqueue_slow(self.slow_delayed_reads)
 
     async def trigger_read(
         self, reads: Sequence[ReadCommand]

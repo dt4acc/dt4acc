@@ -1,7 +1,9 @@
 import asyncio
 import getpass
+import json
 import logging
 import os
+from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -67,6 +69,35 @@ logger = logging.getLogger("dt4acc-bessyii")
 ACCELERATOR_SETUP = ("custom_epics", "data", "standard", "accelerator_setup.json")
 #: the ring's BPMs: its monitors named so (the lattice has other monitors too)
 BPM_PREFIX = "BPMZ"
+OPTICS_AFFECTING_TYPES = {
+    "Quadrupole",
+    "Sextupole",
+    "SkewQuadrupoleCorrector",
+}
+
+
+@lru_cache(maxsize=1)
+def _optics_affecting_device_ids() -> frozenset[str]:
+    setup_path = resources.files("dt4acc").joinpath(*ACCELERATOR_SETUP)
+    elements = json.loads(setup_path.read_text())
+    device_ids = {"master_clock"}
+    for element in elements:
+        if element.get("type") not in OPTICS_AFFECTING_TYPES:
+            continue
+        device_ids.add(element["name"])
+        if element.get("pc"):
+            device_ids.add(element["pc"])
+    return frozenset(device_ids)
+
+
+def command_affects_optics(cmd) -> bool:
+    """Whether a setting should refresh Twiss, tune, and emittance data."""
+    return cmd.id in _optics_affecting_device_ids() and cmd.property in {
+        "main_strength",
+        "powersupply_current",
+        "set_current",
+        "reference_frequency",
+    }
 
 
 async def main():
@@ -127,6 +158,7 @@ async def main():
         fast_delayed_reads=[ReadCommand("track", "pos")],
         slow_delayed_reads=[ReadCommand("twiss", "parameters")],
         slow_read_interval=float(os.environ.get("DT4ACC_SLOW_READ_INTERVAL", "0.5")),
+        slow_read_filter=command_affects_optics,
     )
     controller.start()
     if prefix:

@@ -15,7 +15,7 @@ from dt4acc.core.bl.controller import Controller
 from dt4acc.custom_epics.ioc.view import View
 from dt4acc_lib.interfaces.backend.calculation_states import CalculationStates
 from dt4acc_lib.model.output.result import SingleReading, TranslatedReading
-from dt4acc_lib.model.utils.command import ReadCommand
+from dt4acc_lib.model.utils.command import Command, ReadCommand
 
 COUNT = ReadCommand("tune", "count")
 TWISS = ReadCommand("twiss", "parameters")
@@ -116,6 +116,32 @@ class Engine:
 
     async def trigger_read(self, rcmds):
         return SimpleNamespace(data=[reading(r, None) for r in rcmds])
+
+    async def set(self, commands):
+        pass
+
+
+def test_slow_reads_are_filtered_by_setting():
+    controller = Controller(
+        name="test",
+        mexec=Engine(),
+        view=RecordingView(),
+        default_delayed_reads=[],
+        fast_delayed_reads=[TRACK],
+        slow_delayed_reads=[TWISS],
+        slow_read_filter=lambda cmd: cmd.id == "quadrupole",
+    )
+
+    async def update(command):
+        controller.cmd_queue = asyncio.Queue()
+        controller.slow_cmd_queue = asyncio.Queue()
+        await controller.update(cmd=command, reads=[])
+        return controller.cmd_queue.qsize(), controller.slow_cmd_queue.qsize()
+
+    steerer = Command("steerer", "set_current", 1.0, None)
+    quadrupole = Command("quadrupole", "set_current", 1.0, None)
+    assert asyncio.run(update(steerer)) == (1, 0)
+    assert asyncio.run(update(quadrupole)) == (1, 1)
 
 
 @pytest.mark.parametrize("queued", [[TRACK, TWISS], [TRACK, TWISS, TRACK, TWISS, TRACK]])

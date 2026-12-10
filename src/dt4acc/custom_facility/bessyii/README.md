@@ -198,8 +198,10 @@ quadrupole (`CQS...`), so y is about 0 and the vertical size about 0 too. On the
 errors couple the planes; the twin does not model them yet.
 
 Orbit and optics use separate read rates in the ring twin. The closed orbit is queued on
-every setting change and calculated without Twiss; optics, tunes, pinhole images, and
-emittance are refreshed on the slow schedule (every 0.5 s by default). Set
+every setting change and calculated without Twiss. Optics, tunes, pinhole images, and
+emittance are refreshed after quadrupole, sextupole, skew quadrupole, and RF changes,
+subject to the slow schedule (every 0.5 s by default); steerer changes update the orbit
+without requesting an optics refresh. Set
 `DT4ACC_SLOW_READ_INTERVAL` to another positive number of seconds before starting the
 twin to change that interval. The fast path targets 10 Hz setting updates.
 

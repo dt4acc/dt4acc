@@ -1,9 +1,9 @@
 """Measure the BESSY II fast orbit path under 10 Hz steerer writes.
 
 Run with ``DT4ACC_RUN_ORBIT_RATE=1 pytest -q -s tests/bessyii/test_orbit_rate.py``.
-The host-dependent test exercises
-the translated set, controller queue, PyAT orbit read and BPM view dispatch;
-it also lets the slow optics/emittance refresh run in the background.
+The host-dependent test exercises the translated set, controller queue, PyAT
+orbit read and BPM view dispatch while confirming that steerer changes do not
+request unnecessary optics/emittance refreshes.
 """
 import asyncio
 import math
@@ -19,17 +19,17 @@ from dt4acc.core.bl.translating_command_execution_engine import TranslatingComma
 from dt4acc.custom_epics.ioc.view import View
 from dt4acc.custom_facility.bessyii.liasion_translator_setup import load_managers
 from dt4acc.custom_facility.bessyii.provide_lattice import provide_backend_encapsulating_lattice
-from dt4acc.custom_facility.bessyii.run_bessyii_twin import BPM_PREFIX, initialise_pinhole_pvs, initialise_pvs
+from dt4acc.custom_facility.bessyii.run_bessyii_twin import (
+    BPM_PREFIX,
+    command_affects_optics,
+    initialise_pinhole_pvs,
+    initialise_pvs,
+)
 from dt4acc.core.bl.turn_by_turn import ring_monitors
 from dt4acc_lib.bl.command_rewritter import CommandRewriter
 from dt4acc_lib.model.utils.command import Command, ReadCommand
 
 from tests.recording_builder import RecordingBuilder
-
-pytestmark = pytest.mark.skipif(
-    os.environ.get("DT4ACC_RUN_ORBIT_RATE") != "1",
-    reason="set DT4ACC_RUN_ORBIT_RATE=1 to run the host-dependent 10 Hz measurement",
-)
 
 TRACK = ReadCommand("track", "pos")
 STEERER_SUPPLY = "HS4P1D1R"
@@ -51,6 +51,10 @@ class OrbitTimingView(View):
                 self.updated.set()
 
 
+@pytest.mark.skipif(
+    os.environ.get("DT4ACC_RUN_ORBIT_RATE") != "1",
+    reason="set DT4ACC_RUN_ORBIT_RATE=1 to run the host-dependent 10 Hz measurement",
+)
 def test_10hz_settings_reach_the_bpm_view_within_100ms():
     backend = provide_backend_encapsulating_lattice()
     _, liaison_manager, translation_service, _ = load_managers()
@@ -72,6 +76,7 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
         fast_delayed_reads=[TRACK],
         slow_delayed_reads=[ReadCommand("twiss", "parameters")],
         slow_read_interval=0.5,
+        slow_read_filter=command_affects_optics,
     )
     builder = RecordingBuilder()
     builder.SetDeviceName("TEST")
@@ -81,7 +86,7 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
         view.update_process_variables(
             await initialise_pvs(builder=builder, controller=controller, bpms=bpms)
         )
-        # Exercise the slow emittance calculation while the fast orbit is read.
+        # Set up emittance PVs so the orbit view follows the normal IOC path.
         initialise_pinhole_pvs(builder, view, backend)
         view.updated = asyncio.Event()
         controller.start_obsolete()
@@ -141,3 +146,15 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
                 await asyncio.gather(controller._slow_task, return_exceptions=True)
 
     asyncio.run(measure())
+
+
+def test_slow_optics_reads_follow_optics_affecting_settings():
+    assert not command_affects_optics(
+        Command(STEERER_SUPPLY, "set_current", 1.0, None)
+    )
+    assert command_affects_optics(
+        Command("Q1PDR", "set_current", 1.0, None)
+    )
+    assert command_affects_optics(
+        Command("master_clock", "reference_frequency", 500e6, None)
+    )
