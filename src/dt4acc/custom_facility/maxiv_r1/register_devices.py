@@ -25,9 +25,10 @@ import pprint
 import sys
 from pathlib import Path
 
-from dt4acc.config.data.querries import get_data_file
+from dt4acc.config.data.querries import configure_default_data_file
 from dt4acc.custom_facility.maxiv_r1.run_maxiv_r1_twin import (
     DEFAULT_LATTICE_FILE,
+    DEFAULT_SETUP_FILE,
     _maxiv_r1_load_managers,
 )
 from dt4acc.core.bl import handle_lattice
@@ -79,7 +80,7 @@ def main():
     )
 
     print(f"  Lattice : {args.lattice}")
-    print(f"  Devices : {get_data_file()}")
+    print(f"  Devices : {configure_default_data_file(DEFAULT_SETUP_FILE)}")
     print(f"  TANGO   : {args.tango_host}")
     print(f"  View    : {args.view}")
 

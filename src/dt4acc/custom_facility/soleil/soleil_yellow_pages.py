@@ -3,7 +3,7 @@ from abc import ABCMeta, abstractmethod
 from enum import Enum
 from typing import Sequence, Union
 
-from dt4acc.config.data.querries import get_data_file
+from dt4acc.config.data.querries import require_data_file
 from dt4acc.custom_facility.soleil.corrector_direction import corrector_direction
 
 
@@ -101,7 +101,7 @@ def soleil_yellow_pages() -> YellowPages:
     accelerator_setup.json.
     """
 
-    elements = json.loads(get_data_file().read_text())
+    elements = json.loads(require_data_file().read_text())
 
     def is_horizontal(e: dict) -> bool:
         return corrector_direction(e["name"], e.get("FamName", "")) == "horizontal"

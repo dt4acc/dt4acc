@@ -5,10 +5,12 @@ Without all the overhead of the tango control system
 *NB* uses soleil setup
 """
 import math
+import os
 from pathlib import Path
 
 import pytest
 
+from dt4acc.config.data import querries
 from dt4acc.core.bl.controller import Controller
 from dt4acc.core.bl.translating_command_execution_engine import (
     TranslatingCommandExecutionEngine,
@@ -28,19 +30,51 @@ from dt4acc_lib.pyat_simulator.accelerator_simulator import PyATAcceleratorSimul
 from dt4acc_lib.pyat_simulator.simulator_backend import SimulatorBackend
 
 
+#: the SOLEIL II lattice / dt4acc catalogue pair of the soleil-ii-lattice package
+SOLEIL_II_STEM = os.environ.get(
+    "SOLEIL_II_LATTICE_NAME", "SOLEIL_II_V3636_sym1_SB3_mult9_v001_GMAO_Nomenclature"
+)
+
+#: nominal (x, y) chromaticity of the known lattices (pyAT get_chrom)
+NOMINAL_CHROMATICITY = {
+    "SOLEIL_II_V3635_STAB_SYM1_SB3_MULT7_4SX60_V001_Nomenclature": (1.688, 1.39),
+    "SOLEIL_II_V3636_sym1_SB3_mult9_v001_GMAO_Nomenclature": (1.363, 3.001),
+}
+
+
+def _soleil_inputs():
+    """(lattice, catalogue): DT4ACC_LATTICE_FILE and DT4ACC_ACCELERATOR_SETUP_FILE
+    when both are set, else the soleil-ii-lattice package; skip without them."""
+    lattice = os.environ.get("DT4ACC_LATTICE_FILE")
+    catalogue = os.environ.get("DT4ACC_ACCELERATOR_SETUP_FILE")
+    if not (lattice and catalogue):
+        try:
+            from soleil_ii_lattice import configurations, lattices
+
+            lattice = lattices[f"{SOLEIL_II_STEM}.m"]
+            catalogue = configurations[f"dt4acc/{SOLEIL_II_STEM}_dt4acc_tango_pc-family.json"]
+        except Exception as exc:
+            pytest.skip(f"no SOLEIL lattice/catalogue (set DT4ACC_LATTICE_FILE and "
+                        f"DT4ACC_ACCELERATOR_SETUP_FILE, or install soleil-ii-lattice): {exc}")
+    lattice, catalogue = Path(lattice), Path(catalogue)
+    if not (lattice.is_file() and catalogue.is_file()):
+        pytest.skip(f"SOLEIL inputs not found: {lattice}, {catalogue}")
+    return lattice, catalogue
+
+
+@pytest.fixture(scope="module")
+def soleil_inputs():
+    lattice, catalogue = _soleil_inputs()
+    previous = querries.get_data_file()
+    querries.configure_data_file(catalogue)
+    yield lattice, catalogue
+    querries.configure_data_file(previous)
+
+
 @pytest.fixture(scope="function")
-def backend():
+def backend(soleil_inputs):
+    lattice_file, _ = soleil_inputs
     loader = LatticeLoader()
-    # Todo: need here some test file
-    #       * e.g. an outdated Soleil II file
-    #       * a simple TME lattice file
-    #       * a FODO File
-    lattice_file = (
-        Path.home()
-        / "Documents"
-        / "dt4acc_config_data"
-        / "SOLEIL_II_V3635_STAB_SYM1_SB3_MULT7_4SX60_V001_Nomenclature.m"
-    )
     loader.set_lattice_file(lattice_file)
     acc = loader.load()
     r = SimulatorBackend(
@@ -50,7 +84,7 @@ def backend():
 
 
 @pytest.fixture(scope="module")
-def managers():
+def managers(soleil_inputs):
     return load_managers()
 
 
@@ -113,8 +147,9 @@ async def test_read_chromaticity(controller):
     assert isinstance(chroma, Chromaticity)
     assert not math.isnan(chroma.x)
     assert not math.isnan(chroma.y)
-    assert chroma.x == pytest.approx(1.688, abs=1e-2)
-    assert chroma.y == pytest.approx(1.39, abs=1e-2)
+    expected = NOMINAL_CHROMATICITY.get(SOLEIL_II_STEM)
+    if expected is not None:
+        assert (chroma.x, chroma.y) == pytest.approx(expected, abs=1e-2)
 
 
 @pytest.mark.asyncio

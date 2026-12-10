@@ -15,11 +15,11 @@ import numpy as np
 import pytest
 
 from dt4acc.config.data.querries import get_data_file
-from dt4acc.custom_facility.maxiv_r1.run_maxiv_r1_twin import DEFAULT_LATTICE_FILE
+from dt4acc.custom_facility.maxiv_r1.run_maxiv_r1_twin import DEFAULT_LATTICE_FILE, DEFAULT_SETUP_FILE
 
 # the files the twin runs with (~/Documents/dt4acc_config_data/ unless overridden)
 LATTICE_FILE = Path(os.environ.get("DT4ACC_LATTICE_FILE", DEFAULT_LATTICE_FILE))
-SETUP_FILE = get_data_file()
+SETUP_FILE = get_data_file() or DEFAULT_SETUP_FILE
 
 RING_SIM_DEV = "simulator/ringsimulator/ringsimulator"
 

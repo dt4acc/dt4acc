@@ -35,6 +35,7 @@ import os
 import sys
 from pathlib import Path
 
+from dt4acc.config.data.querries import configure_default_data_file
 from dt4acc.core.bl import handle_lattice
 from dt4acc.custom_tango.ioc import mexec_config, mexec_server_for_physics_engine
 
@@ -117,6 +118,7 @@ def main():
     print("MAX IV R1 twin server starting")
     print(f"  Lattice          : {args.lattice}")
     print(f"  Config data      : {DATA_DIR}")
+    print(f"  Devices          : {configure_default_data_file(DATA_DIR / 'accelerator_setup.json')}")
     print(f"  TANGO            : {args.tango_host}")
     print(f"  Recalc period    : {args.heartbeat_period}s (no lattice changes)")
     print(f"  MexecPort        : {args.port}")
