@@ -1,11 +1,19 @@
 """Turn by turn data of the BESSY II ring alone (dt4acc.core.bl.turn_by_turn):
 a beam off the closed orbit oscillates around it with the ring's tunes"""
+import asyncio
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
 from dt4acc.custom_facility.bessyii.provide_lattice import provide_backend_encapsulating_lattice
-from dt4acc.core.bl.turn_by_turn import MAX_TURNS, LatestTurnByTurn, RingTurnByTurn, parse_stop_at, ring_monitors
+from dt4acc.core.bl.emittance import ring_emittance
+from dt4acc.core.bl.physics_workers import physics_workers
+from dt4acc.core.bl.turn_by_turn import (
+    MAX_TURNS, LatestTurnByTurn, RingTurnByTurn, compute_tbt_snapshot, parse_stop_at, without_lattice, ring_monitors,
+)
 from dt4acc.custom_facility.bessyii.run_bessyii_twin import BPM_PREFIX
+from dt4acc.custom_epics.ioc.turn_by_turn import hook_track_updates
 
 #: design tunes of the BESSY II twin (TUNEZR:flq:rdH / rdV)
 Q = (17.8481, 6.7268)
@@ -84,6 +92,71 @@ def test_latest_tracks_again_only_after_a_change(backend):
 def test_compute_always_tracks(backend):
     tbt = ring_tbt(backend, n_turns=4)
     assert tbt.compute() is not tbt.compute()
+
+
+def test_snapshot_computation_uses_a_copied_lattice(backend):
+    tbt = ring_tbt(backend, n_turns=4)
+    snapshot = tbt.snapshot()
+    assert snapshot["backend_snapshot"].lattice is not backend.acc.acc
+    result = tbt.compute(snapshot=snapshot)
+    assert result.n_turns == 4
+    assert result.x.shape == (4, len(tbt.monitors))
+    assert np.all(np.isfinite(result.x))
+
+
+def test_tbt_snapshot_tracks_a_new_steerer_orbit():
+    backend = provide_backend_encapsulating_lattice()
+    tbt = ring_tbt(backend, offset=[0.0] * 6, n_turns=2)
+    before_snapshot = tbt.snapshot()
+    before = tbt.compute(snapshot=before_snapshot)
+
+    asyncio.run(backend.set("KIK3D1R", "x_kick", 1e-4))
+
+    # An in-flight snapshot remains stable, while the next orbit-triggered
+    # snapshot starts from the steerer-updated closed orbit.
+    unchanged = tbt.compute(snapshot=before_snapshot)
+    after = tbt.compute(snapshot=tbt.snapshot())
+    np.testing.assert_array_equal(unchanged.x, before.x)
+    assert abs(after.start[0] - before.start[0]) > 1e-4
+
+
+def test_worker_processes_give_the_same_results():
+    """turn by turn and emittance in a worker process (as the twin runs them)
+    are those of this process, also after a setting"""
+    backend = provide_backend_encapsulating_lattice()
+    tbt = ring_tbt(backend, offset=[1e-4, 0, 0, 0, 0, 0], n_turns=8)
+    tbt.set_stop_at(tbt.monitors[3])
+    with physics_workers(1) as workers:
+        for kick in (0.0, 1e-4):
+            asyncio.run(backend.set("KIK3D1R", "x_kick", kick))
+            snapshot = tbt.snapshot()
+            remote = workers.submit(compute_tbt_snapshot, *without_lattice(snapshot)).result()
+            local = tbt.compute(snapshot)
+            np.testing.assert_allclose(remote.x, local.x, equal_nan=True)
+            np.testing.assert_array_equal(remote.survived, local.survived)
+            lattice = backend.snapshot().lattice
+            assert workers.submit(ring_emittance, lattice).result() == pytest.approx(ring_emittance(lattice))
+
+
+def test_tbt_recomputes_after_orbit_updates_not_only_twiss():
+    class View:
+        def on_track(self, callback):
+            self.track_callback = callback
+
+    class Tbt:
+        triggers = 0
+
+        def trigger(self):
+            self.triggers += 1
+
+    view, tbt = View(), Tbt()
+    hook_track_updates(view, tbt)
+    package = SimpleNamespace(readings=[SimpleNamespace(payload=object())])
+    view.track_callback(None, package)
+    assert tbt.triggers == 1
+    invalid = SimpleNamespace(readings=[SimpleNamespace(payload=None)])
+    view.track_callback(None, invalid)
+    assert tbt.triggers == 1
 
 
 def test_survived_per_bpm(backend):

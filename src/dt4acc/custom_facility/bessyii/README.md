@@ -126,7 +126,18 @@ What else to read:
 | `TUNEZR:flq:rdH` / `rdV` | tunes, with integer part |
 | `TUNEZR:rdH` / `rdV` | tune frequency (the unit says kHz, the value is in MHz: 1.059) |
 | `ORBITCC:rdBpm` | all BPMs as one structure, `pvget` only |
-| `TUNEZR:count` | goes up once per computation: after a `caput`, wait until it moves, then read the orbit and tunes |
+| `beam:orbit:count` | goes up after each closed-orbit update; wait on this for a new orbit |
+| `TUNEZR:count` | goes up after each slow optics/tune refresh; orbit updates independently and may reflect a newer setting |
+
+The closed orbit is calculated as soon as a setting changes, so a scan of up
+to 10 settings a second gets one orbit per setting. Optics, tunes, emittance
+and turn-by-turn data refresh at most once every 0.5 seconds, also during a
+scan. The twin calculates in helper processes: two for the orbit, two for
+the slower results, so that they do not slow down each other or the PVs.
+It needs 5 CPU cores for this (the twin and its 4 helpers); with fewer, the
+orbit can take longer than 0.1 s.
+Change the 0.5 seconds with `DT4ACC_SLOW_READ_INTERVAL` or
+`dt4acc_bessyii --slow-read-interval SECONDS` (a positive number).
 
 Magnets (`<magnet>:Cm:set`, `x:set`, `y:set`) exist only in the twin, for debugging.
 All PVs, and which exist on the machine: [pv_list.md](pv_list.md).
@@ -192,10 +203,13 @@ caget BT:beam:emittance:x BT:beam:emittance:y        # the emittance they use [m
 | `<camera>:image` (`:width`, `:height`, `:pixel`) | image of the beam spot, row 0 at the top |
 | `beam:emittance:x` / `y` | emittance of the stored beam [m rad], calculated from the lattice (read only) |
 
-The emittance is calculated from the lattice after each change, as the orbit: x is about
-7.7 nm rad. y comes only from coupling: the twin's lattice has none until you set a skew
+The emittance is calculated from the lattice after each slow optics refresh. At the nominal
+operating point x is about 7.7 nm rad. y comes only from coupling: the twin's lattice has none until you set a skew
 quadrupole (`CQS...`), so y is about 0 and the vertical size about 0 too. On the machine
 errors couple the planes; the twin does not model them yet.
+
+Pinhole images and emittance follow the optics: at most once every 0.5 seconds
+(`DT4ACC_SLOW_READ_INTERVAL`).
 
 Good to know: the cameras' source points are not in the lattice yet, so for now they show
 the beam at the **entrance** of their dipole (BM2D2R, BM2D5R), not at the source point

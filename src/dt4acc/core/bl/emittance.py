@@ -17,6 +17,8 @@ Todo:
 import math
 from typing import Dict, Sequence
 
+from dt4acc_lib.pyat_simulator.pyat_lock import PYAT_LOCK
+
 PLANES = ("x", "y")
 
 
@@ -25,7 +27,9 @@ def ring_emittance(lattice) -> Dict[str, float]:
     envelope cannot be calculated (e.g. no closed orbit)"""
     try:
         ring = lattice if lattice.is_6d else lattice.enable_6d(copy=True)
-        emittances = ring.envelope_parameters().emittances
+        # one pyAT calculation per process at a time (dt4acc-lib's PYAT_LOCK)
+        with PYAT_LOCK:
+            emittances = ring.envelope_parameters().emittances
         return {plane: max(float(emittances[k]), 0.0) for k, plane in enumerate(PLANES)}
     except Exception:
         return {plane: math.nan for plane in PLANES}
