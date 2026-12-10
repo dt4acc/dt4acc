@@ -27,6 +27,7 @@ Todo: revisit the conversion of the turn by turn data (m -> mm by a fixed
 """
 import asyncio
 import logging
+import time
 from typing import Optional, Sequence
 
 import numpy as np
@@ -44,10 +45,20 @@ logger = logging.getLogger("dt4acc")
 class TurnByTurnPVs:
     """Turn by turn data; recomputed after orbit updates or TBT setting changes."""
 
-    def __init__(self, tbt: RingTurnByTurn, builder=softioc_builder, noise: Optional[GaussianAdditiveNoise] = None):
+    def __init__(
+        self,
+        tbt: RingTurnByTurn,
+        builder=softioc_builder,
+        noise: Optional[GaussianAdditiveNoise] = None,
+        min_update_interval: float = 0.5,
+    ):
         """``noise`` [m]: on the BPMs' turn by turn readings (``BpmNoise.tbt``)"""
+        if min_update_interval <= 0:
+            raise ValueError("min_update_interval must be positive")
         self.tbt = tbt
         self.noise = noise
+        self.min_update_interval = min_update_interval
+        self._last_triggered = None
         self._dirty = False
         self._running = False
         self.count = 0
@@ -88,13 +99,23 @@ class TurnByTurnPVs:
     # --- recompute, coalescing requests that arrive while it runs
     def trigger(self):
         self._dirty = True
+        self._last_triggered = time.monotonic()
         if not self._running:
             self._running = True
-            asyncio.run_coroutine_threadsafe(self._run(), get_shared_event_loop())
+            try:
+                current_loop = asyncio.get_running_loop()
+            except RuntimeError:
+                asyncio.run_coroutine_threadsafe(self._run(), get_shared_event_loop())
+            else:
+                current_loop.create_task(self._run())
 
     async def _run(self):
         try:
             while self._dirty:
+                wait = self.min_update_interval - (time.monotonic() - self._last_triggered)
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                    continue
                 self._dirty = False
                 try:
                     snapshot = self.tbt.snapshot()

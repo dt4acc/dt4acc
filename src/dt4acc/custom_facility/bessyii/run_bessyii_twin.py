@@ -150,6 +150,7 @@ async def main():
     noise = BpmNoise()
     view = View(orbit_server=orbit_server, bpms=bpms, bpm_noise=noise.sa)
 
+    slow_read_interval = float(os.environ.get("DT4ACC_SLOW_READ_INTERVAL", "0.5"))
     controller = Controller(
         name="epics-delegate-ctrller",
         mexec=mexec,
@@ -157,7 +158,7 @@ async def main():
         default_delayed_reads=[],
         fast_delayed_reads=[ReadCommand("track", "pos")],
         slow_delayed_reads=[ReadCommand("twiss", "parameters")],
-        slow_read_interval=float(os.environ.get("DT4ACC_SLOW_READ_INTERVAL", "0.5")),
+        slow_read_interval=slow_read_interval,
         slow_read_filter=command_affects_optics,
     )
     controller.start()
@@ -172,7 +173,13 @@ async def main():
                                controller=controller, view=view, bpms=bpms)
     )
     # turn by turn data at the BPMs, recomputed after each fast orbit update
-    tbt = initialise_turn_by_turn_pvs(builder, backend, bpms, noise=noise.tbt)
+    tbt = initialise_turn_by_turn_pvs(
+        builder,
+        backend,
+        bpms,
+        noise=noise.tbt,
+        min_update_interval=slow_read_interval,
+    )
     hook_track_updates(view, tbt)
     initialize_bpm_noise_pvs(noise, builder=builder, on_change={"sa": view.republish_monitors, "tbt": tbt.trigger})
     # pinhole cameras: refresh optics and emittance with the slow read schedule
@@ -245,7 +252,11 @@ def lattice_directory() -> Path:
 
 
 def initialise_turn_by_turn_pvs(
-    builder, backend: SimulatorBackend, bpms: Sequence[str], noise: Optional[GaussianAdditiveNoise] = None
+    builder,
+    backend: SimulatorBackend,
+    bpms: Sequence[str],
+    noise: Optional[GaussianAdditiveNoise] = None,
+    min_update_interval: float = 0.5,
 ) -> TurnByTurnPVs:
     """Turn by turn PVs of the ring alone (``TBT:...``, ``<bpm>:signal:tbt:X`` / ``Y``),
     :mod:`dt4acc.core.bl.turn_by_turn`
@@ -253,7 +264,12 @@ def initialise_turn_by_turn_pvs(
     Not part of :func:`initialise_pvs`: the injection twin uses those and
     serves the BPMs' turn by turn data of its own hand over.
     """
-    return TurnByTurnPVs(RingTurnByTurn(backend, bpms), builder=builder, noise=noise)
+    return TurnByTurnPVs(
+        RingTurnByTurn(backend, bpms),
+        builder=builder,
+        noise=noise,
+        min_update_interval=min_update_interval,
+    )
 
 
 def initialise_pinhole_pvs(builder, view, backend: SimulatorBackend) -> RingEmittancePVs:

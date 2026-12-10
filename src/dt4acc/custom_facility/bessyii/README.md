@@ -203,7 +203,9 @@ emittance are refreshed after quadrupole, sextupole, skew quadrupole, and RF cha
 subject to the slow schedule (every 0.5 s by default); steerer changes update the orbit
 without requesting an optics refresh. Set
 `DT4ACC_SLOW_READ_INTERVAL` to another positive number of seconds before starting the
-twin to change that interval. The fast path targets 10 Hz setting updates.
+twin to change that interval. Turn-by-turn data is triggered by every orbit update, then
+coalesced until settings have been quiet for the same interval. The fast orbit path
+targets 10 Hz setting updates.
 
 Good to know: the cameras' source points are not in the lattice yet, so for now they show
 the beam at the **entrance** of their dipole (BM2D2R, BM2D5R), not at the source point

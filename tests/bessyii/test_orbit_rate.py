@@ -2,8 +2,8 @@
 
 Run with ``DT4ACC_RUN_ORBIT_RATE=1 pytest -q -s tests/bessyii/test_orbit_rate.py``.
 The host-dependent test exercises the translated set, controller queue, PyAT
-orbit read and BPM view dispatch while confirming that steerer changes do not
-request unnecessary optics/emittance refreshes.
+orbit read, BPM dispatch, and the turn-by-turn hook used by the running IOC.
+Turn-by-turn work is coalesced until the settings are quiet.
 """
 import asyncio
 import math
@@ -16,6 +16,7 @@ from softioc import builder as _softioc_builder  # noqa: F401
 
 from dt4acc.core.bl.controller import Controller
 from dt4acc.core.bl.translating_command_execution_engine import TranslatingCommandExecutionEngine
+from dt4acc.custom_epics.ioc.turn_by_turn import hook_track_updates
 from dt4acc.custom_epics.ioc.view import View
 from dt4acc.custom_facility.bessyii.liasion_translator_setup import load_managers
 from dt4acc.custom_facility.bessyii.provide_lattice import provide_backend_encapsulating_lattice
@@ -24,6 +25,7 @@ from dt4acc.custom_facility.bessyii.run_bessyii_twin import (
     command_affects_optics,
     initialise_pinhole_pvs,
     initialise_pvs,
+    initialise_turn_by_turn_pvs,
 )
 from dt4acc.core.bl.turn_by_turn import ring_monitors
 from dt4acc_lib.bl.command_rewritter import CommandRewriter
@@ -88,6 +90,10 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
         )
         # Set up emittance PVs so the orbit view follows the normal IOC path.
         initialise_pinhole_pvs(builder, view, backend)
+        tbt = initialise_turn_by_turn_pvs(
+            builder, backend, bpms, min_update_interval=0.5
+        )
+        hook_track_updates(view, tbt)
         view.updated = asyncio.Event()
         controller.start_obsolete()
         try:
@@ -144,6 +150,10 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
             await asyncio.gather(controller.pending_task, return_exceptions=True)
             if controller._slow_task is not None:
                 await asyncio.gather(controller._slow_task, return_exceptions=True)
+            tbt_deadline = asyncio.get_running_loop().time() + 2.0
+            while tbt._running:
+                assert asyncio.get_running_loop().time() < tbt_deadline, "turn-by-turn task did not finish"
+                await asyncio.sleep(0.01)
 
     asyncio.run(measure())
 
