@@ -126,7 +126,16 @@ What else to read:
 | `TUNEZR:flq:rdH` / `rdV` | tunes, with integer part |
 | `TUNEZR:rdH` / `rdV` | tune frequency (the unit says kHz, the value is in MHz: 1.059) |
 | `ORBITCC:rdBpm` | all BPMs as one structure, `pvget` only |
+| `beam:orbit:count` | goes up after each closed-orbit update; wait on this for a new orbit |
 | `TUNEZR:count` | goes up after each slow optics/tune refresh; orbit updates independently and may reflect a newer setting |
+
+Closed-orbit updates run as soon as a setting changes. Optics, tune, emittance,
+and turn-by-turn data refresh at most once every 0.5 seconds by default. During
+a continuous scan, turn-by-turn data continues to refresh at that rate instead
+of waiting for the scan to stop. Validate the host-dependent 10 Hz orbit rate
+with the turn-by-turn worker enabled before relying on it. Set the interval with
+`DT4ACC_SLOW_READ_INTERVAL` or `dt4acc_bessyii --slow-read-interval SECONDS`;
+values at or below zero are rejected.
 
 Magnets (`<magnet>:Cm:set`, `x:set`, `y:set`) exist only in the twin, for debugging.
 All PVs, and which exist on the machine: [pv_list.md](pv_list.md).
@@ -199,13 +208,12 @@ errors couple the planes; the twin does not model them yet.
 
 Orbit and optics use separate read rates in the ring twin. The closed orbit is queued on
 every setting change and calculated without Twiss. Optics, tunes, pinhole images, and
-emittance are refreshed after quadrupole, sextupole, skew quadrupole, and RF changes,
-subject to the slow schedule (every 0.5 s by default); steerer changes update the orbit
-without requesting an optics refresh. Set
-`DT4ACC_SLOW_READ_INTERVAL` to another positive number of seconds before starting the
-twin to change that interval. Turn-by-turn data is triggered by every orbit update, then
-coalesced until settings have been quiet for the same interval. The fast orbit path
-targets 10 Hz setting updates.
+emittance are refreshed after any setting change, including steerers, subject to the slow
+schedule (every 0.5 s by default). Set `DT4ACC_SLOW_READ_INTERVAL` to another positive
+number of seconds before starting the twin to change that interval. Turn-by-turn data is
+triggered by orbit updates and throttled to the same interval, including during continuous
+scans. The fast orbit path targets 10 Hz setting updates; the host-dependent rate test must
+pass with turn-by-turn enabled before claiming that target on a given machine.
 
 Good to know: the cameras' source points are not in the lattice yet, so for now they show
 the beam at the **entrance** of their dipole (BM2D2R, BM2D5R), not at the source point

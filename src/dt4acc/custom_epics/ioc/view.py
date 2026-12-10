@@ -63,11 +63,31 @@ class View(ViewInterface):
         self.bpm_noise = bpm_noise
         # used for creating invalid data
         self.last_data_cache = dict()
-        #: views of single elements (e.g. pinhole cameras): get their share of each new orbit and optics
+        #: views of single elements (e.g. pinhole cameras): refresh with the latest orbit at each optics update
         self.element_views = []
         #: the latest orbit and optics as published (NaN after a failed calculation): {element name: value}
         self._orbit_at: Dict[str, object] = {}
         self._twiss_at: Dict[str, object] = {}
+        self._track_listeners = []
+        self._twiss_listeners = []
+        self._element_view_refresh_on_track = True
+
+    def on_track(self, callback) -> None:
+        """Subscribe to completed closed-orbit publications."""
+        self._track_listeners.append(callback)
+
+    def on_twiss(self, callback) -> None:
+        """Subscribe to completed optics publications."""
+        self._twiss_listeners.append(callback)
+
+    def defer_element_view_refresh_to_twiss(self) -> None:
+        """Let callers with separate slow optics defer derived camera work."""
+        self._element_view_refresh_on_track = False
+
+    @staticmethod
+    def _notify(listeners, var, pkg) -> None:
+        for callback in tuple(listeners):
+            callback(var, pkg)
 
     def add_element_views(self, views) -> None:
         """``views``: each has ``elements`` (lattice element names) and
@@ -172,6 +192,8 @@ class View(ViewInterface):
                     "%s.update_track got no data: calculation succeded?: but no reference data for producing invalid data",
                     self.__class__.__name__
                 )
+                self._count_up(ReadCommand(id="beam", property="orbit_count"))
+                self._notify(self._track_listeners, var, pkg)
                 return
             # copies of the positions too: the cached ones stay the last good data
             value = _copy(ref_value)
@@ -215,7 +237,10 @@ class View(ViewInterface):
 
             self.update_monitors(value.track)
             self._orbit_at = {pos.fam_name: pos for pos in value.track}
-            self.update_element_views()
+            if self._element_view_refresh_on_track:
+                self.update_element_views()
+            self._count_up(ReadCommand(id="beam", property="orbit_count"))
+            self._notify(self._track_listeners, var, pkg)
         else:
             raise AssertionError(f"Don't know track property {var.property}")
 
@@ -405,6 +430,7 @@ class View(ViewInterface):
                     "%s.update_twiss got no data: calculation succeded?: but no reference data for producing invalid data",
                     self.__class__.__name__
                 )
+                self._notify(self._twiss_listeners, var, pkg)
                 return
             # copies of the entries too: the cached ones stay the last good data
             value = _copy(ref_value)
@@ -460,3 +486,4 @@ class View(ViewInterface):
                 )
             except Exception as exc:
                 logger.error("OrbitTwinServer.push failed: %s", exc)
+        self._notify(self._twiss_listeners, var, pkg)

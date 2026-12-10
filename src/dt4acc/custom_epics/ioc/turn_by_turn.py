@@ -27,7 +27,7 @@ Todo: revisit the conversion of the turn by turn data (m -> mm by a fixed
 """
 import asyncio
 import logging
-import time
+from concurrent.futures import Executor
 from typing import Optional, Sequence
 
 import numpy as np
@@ -35,7 +35,15 @@ from softioc import builder as softioc_builder
 
 from dt4acc.core.bl.noise import GaussianAdditiveNoise
 from dt4acc.core.bl.shared_event_loop import get_shared_event_loop
-from dt4acc.core.bl.turn_by_turn import COORDINATES, MAX_TURNS, UNITS, RingTurnByTurn, TurnByTurnResult
+from dt4acc.core.bl.throttled_calculation import ThrottledCalculation
+from dt4acc.core.bl.turn_by_turn import (
+    COORDINATES,
+    MAX_TURNS,
+    UNITS,
+    RingTurnByTurn,
+    TurnByTurnResult,
+    compute_tbt_snapshot,
+)
 from dt4acc.custom_epics.ioc.bpm_pvs import M2MM, TBT_FIELDS, TBT_SURVIVED_FIELD
 from dt4acc.custom_epics.ioc.stop_at import stop_at_record
 
@@ -50,17 +58,18 @@ class TurnByTurnPVs:
         tbt: RingTurnByTurn,
         builder=softioc_builder,
         noise: Optional[GaussianAdditiveNoise] = None,
-        min_update_interval: float = 0.5,
+        min_update_interval: float = 0.0,
+        loop=None,
+        executor: Optional[Executor] = None,
     ):
         """``noise`` [m]: on the BPMs' turn by turn readings (``BpmNoise.tbt``)"""
-        if min_update_interval <= 0:
-            raise ValueError("min_update_interval must be positive")
+        if min_update_interval < 0:
+            raise ValueError("min_update_interval must be non-negative")
         self.tbt = tbt
         self.noise = noise
         self.min_update_interval = min_update_interval
-        self._last_triggered = None
-        self._dirty = False
-        self._running = False
+        self.loop = loop or get_shared_event_loop()
+        self.executor = executor
         self.count = 0
         self.rec = {}
         for name in COORDINATES:
@@ -82,6 +91,22 @@ class TurnByTurnPVs:
                 f"{bpm}:{TBT_SURVIVED_FIELD}", initial_value=np.zeros(1), length=MAX_TURNS
             )
         self.rec["count"] = builder.longIn("TBT:count", initial_value=0)
+        self.calculation = ThrottledCalculation(
+            compute=self._compute_in_process if executor is not None else self.tbt.compute,
+            publish=self._publish_result,
+            min_interval=min_update_interval,
+            loop=self.loop,
+            on_error=self._calculation_failed,
+        )
+
+    async def _compute_in_process(self):
+        snapshot = await asyncio.to_thread(self.tbt.snapshot)
+        return await self.loop.run_in_executor(
+            self.executor,
+            compute_tbt_snapshot,
+            snapshot,
+            snapshot["monitors"],
+        )
 
     # --- settings
     def _set_offset(self, coordinate: str, value: float):
@@ -98,33 +123,25 @@ class TurnByTurnPVs:
 
     # --- recompute, coalescing requests that arrive while it runs
     def trigger(self):
-        self._dirty = True
-        self._last_triggered = time.monotonic()
-        if not self._running:
-            self._running = True
-            try:
-                current_loop = asyncio.get_running_loop()
-            except RuntimeError:
-                asyncio.run_coroutine_threadsafe(self._run(), get_shared_event_loop())
-            else:
-                current_loop.create_task(self._run())
+        self.calculation.trigger()
 
-    async def _run(self):
-        try:
-            while self._dirty:
-                wait = self.min_update_interval - (time.monotonic() - self._last_triggered)
-                if wait > 0:
-                    await asyncio.sleep(wait)
-                    continue
-                self._dirty = False
-                try:
-                    snapshot = self.tbt.snapshot()
-                    result = await asyncio.to_thread(self.tbt.compute, **snapshot)
-                    self.publish(result)
-                except Exception as exc:
-                    logger.error("turn by turn: tracking failed: %s", exc)
-        finally:
-            self._running = False
+    @property
+    def _running(self):
+        return self.calculation._running
+
+    @staticmethod
+    def _calculation_failed(exc):
+        logger.error("turn by turn: tracking failed: %s", exc)
+        return None
+
+    def _publish_result(self, result):
+        if result is not None:
+            self.publish(result)
+
+    def close(self):
+        """Stop an optional dedicated worker pool during IOC shutdown."""
+        if self.executor is not None:
+            self.executor.shutdown(wait=True, cancel_futures=True)
 
     def _add_noise_if_active(self, values: np.ndarray) -> np.ndarray:
         """``values`` [m] as the BPMs measure them"""
@@ -146,15 +163,12 @@ class TurnByTurnPVs:
 
 def hook_track_updates(view, tbt: TurnByTurnPVs):
     """After every closed-orbit update, recompute turn by turn data."""
-    update_track = view.update_track
-
-    def update_track_and_tbt(var, pkg):
-        update_track(var, pkg)
+    def update_tbt(var, pkg):
         (reading,) = pkg.readings
         if reading.payload is not None:
             tbt.trigger()
 
-    view.update_track = update_track_and_tbt
+    view.on_track(update_tbt)
     return view
 
 

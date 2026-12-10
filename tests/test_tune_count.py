@@ -5,18 +5,17 @@ than the tune count and optics.
 """
 import asyncio
 import math
-import time
 from types import SimpleNamespace
 
 import pytest
 # loads the EPICS record types, before any module that imports softioc's records
 from softioc import builder as _softioc_builder  # noqa: F401
 
-from dt4acc.core.bl.controller import Controller
+from dt4acc.core.bl.controller import Controller, ReadGroup
 from dt4acc.custom_epics.ioc.view import View
 from dt4acc_lib.interfaces.backend.calculation_states import CalculationStates
 from dt4acc_lib.model.output.result import SingleReading, TranslatedReading
-from dt4acc_lib.model.utils.command import Command, ReadCommand
+from dt4acc_lib.model.utils.command import ReadCommand
 
 COUNT = ReadCommand("tune", "count")
 TWISS = ReadCommand("twiss", "parameters")
@@ -77,15 +76,14 @@ def test_no_count_record_no_error():
     view.update_tune(TWISS, reading(TWISS, None))
 
 
-def test_split_reads_require_default_list_to_be_empty():
-    with pytest.raises(ValueError, match="only when the controller does not split"):
+def test_read_groups_cannot_be_combined_with_legacy_reads():
+    with pytest.raises(ValueError, match="either read_groups"):
         Controller(
             name="test",
             mexec=Engine(),
             view=RecordingView(),
             default_delayed_reads=[TRACK],
-            fast_delayed_reads=[],
-            slow_delayed_reads=[TWISS],
+            read_groups=[ReadGroup("orbit", [TRACK])],
         )
 
     controller = Controller(
@@ -93,11 +91,9 @@ def test_split_reads_require_default_list_to_be_empty():
         mexec=Engine(),
         view=RecordingView(),
         default_delayed_reads=[],
-        fast_delayed_reads=[],
-        slow_delayed_reads=[TWISS],
+        read_groups=[ReadGroup("optics", [TWISS], min_interval=0.5)],
     )
-    assert controller.fast_delayed_reads == []
-    assert controller.slow_delayed_reads == [TWISS]
+    assert controller.default_delayed_reads == [TWISS]
 
 
 class RecordingView:
@@ -122,66 +118,63 @@ class Engine:
         pass
 
 
-def test_slow_reads_are_filtered_by_setting():
+def test_read_group_filter_defaults_to_all_settings():
     controller = Controller(
         name="test",
         mexec=Engine(),
         view=RecordingView(),
         default_delayed_reads=[],
-        fast_delayed_reads=[TRACK],
-        slow_delayed_reads=[TWISS],
-        slow_read_filter=lambda cmd: cmd.id == "quadrupole",
+        read_groups=[ReadGroup("optics", [TWISS])],
     )
-
-    async def update(command):
-        controller.cmd_queue = asyncio.Queue()
-        controller.slow_cmd_queue = asyncio.Queue()
-        await controller.update(cmd=command, reads=[])
-        return controller.cmd_queue.qsize(), controller.slow_cmd_queue.qsize()
-
-    steerer = Command("steerer", "set_current", 1.0, None)
-    quadrupole = Command("quadrupole", "set_current", 1.0, None)
-    assert asyncio.run(update(steerer)) == (1, 0)
-    assert asyncio.run(update(quadrupole)) == (1, 1)
+    assert controller.read_groups[0].affected_by is None
 
 
 @pytest.mark.parametrize("queued", [[TRACK, TWISS], [TRACK, TWISS, TRACK, TWISS, TRACK]])
-def test_delayed_reads_dispatched_in_their_order(queued):
+def test_default_read_group_preserves_read_order(queued):
     """the orbit is out before the optics (and their tune count)"""
     view = RecordingView()
-    controller = Controller(name="test", mexec=Engine(), view=view, default_delayed_reads=[])
+    controller = Controller(name="test", mexec=Engine(), view=view, default_delayed_reads=queued)
 
     async def step():
-        controller.cmd_queue = asyncio.Queue()
-        for r in queued:
-            controller.cmd_queue.put_nowait(r)
-        await controller._queue_step()
+        controller.start_obsolete()
+        await controller.reread_default_readings()
+        deadline = asyncio.get_running_loop().time() + 1
+        while len(view.order) < len(set(queued)):
+            assert asyncio.get_running_loop().time() < deadline
+            await asyncio.sleep(0.001)
+        controller.pending_task.cancel()
+        await asyncio.gather(controller.pending_task, return_exceptions=True)
 
     asyncio.run(step())
-    assert view.order == [TRACK, TWISS]
+    assert view.order == list(dict.fromkeys(queued))
 
 
-def test_due_slow_reads_run_during_a_fast_queue_burst():
+def test_slow_group_runs_while_fast_group_is_busy():
     view = RecordingView()
+
+    class SlowOrbitEngine(Engine):
+        async def trigger_read(self, rcmds):
+            if TRACK in rcmds:
+                await asyncio.sleep(0.1)
+            return await super().trigger_read(rcmds)
+
     controller = Controller(
         name="test",
-        mexec=Engine(),
+        mexec=SlowOrbitEngine(),
         view=view,
         default_delayed_reads=[],
-        fast_delayed_reads=[TRACK],
-        slow_delayed_reads=[TWISS],
+        read_groups=[ReadGroup("orbit", [TRACK]), ReadGroup("optics", [TWISS])],
     )
 
     async def step():
-        controller.cmd_queue = asyncio.Queue()
-        controller.slow_cmd_queue = asyncio.Queue()
-        for _ in range(100):
-            controller.cmd_queue.put_nowait(TRACK)
-        controller.slow_cmd_queue.put_nowait(TWISS)
-        controller._next_slow_read = time.monotonic() - 1
-        await controller._queue_step()
-        assert controller._slow_task is not None
-        await controller._slow_task
+        controller.start_obsolete()
+        await controller.reread_default_readings()
+        deadline = asyncio.get_running_loop().time() + 1
+        while set(view.order) != {TRACK, TWISS}:
+            assert asyncio.get_running_loop().time() < deadline
+            await asyncio.sleep(0.001)
+        controller.pending_task.cancel()
+        await asyncio.gather(controller.pending_task, return_exceptions=True)
 
     asyncio.run(step())
     assert set(view.order) == {TRACK, TWISS}
@@ -208,7 +201,7 @@ def test_concurrent_error_reads_acknowledge_only_once():
             self.state = CalculationStates.acknowledged
 
     engine = ErrorEngine()
-    controller = Controller(name="test", mexec=engine, view=RecordingView(), default_delayed_reads=[])
+    controller = Controller(name="test", mexec=engine, view=RecordingView(), default_delayed_reads=[TRACK, TWISS])
 
     async def run_reads():
         await asyncio.gather(

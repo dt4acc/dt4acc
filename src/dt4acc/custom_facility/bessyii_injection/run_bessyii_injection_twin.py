@@ -39,7 +39,7 @@ import at
 from softioc import builder, softioc
 
 from dt4acc.config.data.querries import configure_data_file
-from dt4acc.core.bl.controller import Controller, read_and_dispatch
+from dt4acc.core.bl.controller import Controller, ReadGroup, read_and_dispatch
 from dt4acc.core.bl import random_numbers
 from dt4acc.core.bl.noise import BpmNoise
 from dt4acc.core.bl.translating_command_execution_engine import TranslatingCommandExecutionEngine
@@ -123,14 +123,23 @@ def assemble(prefix: str, *, orbit_servers: bool = True) -> InjectionTwin:
     _, ring_lm, ring_ts, _ = load_managers()
     ring_bpms = [e.FamName for e in ring_backend.acc.acc if isinstance(e, at.Monitor) and e.FamName.startswith("BPMZ")]
     ring_view = View(orbit_server=orbit_server(prefix), bpms=ring_bpms, bpm_noise=noise.sa)
+    ring_view.defer_element_view_refresh_to_twiss()
+    slow_read_interval = float(os.environ.get("DT4ACC_SLOW_READ_INTERVAL", "0.5"))
+    if slow_read_interval <= 0:
+        raise ValueError("DT4ACC_SLOW_READ_INTERVAL must be positive")
     ring = Controller(
         name="ring",
         mexec=engine(ring_backend, ring_lm, ring_ts),
         view=ring_view,
         default_delayed_reads=[],
-        fast_delayed_reads=[TRACK],
-        slow_delayed_reads=[TWISS],
-        slow_read_interval=float(os.environ.get("DT4ACC_SLOW_READ_INTERVAL", "0.5")),
+        read_groups=[
+            ReadGroup("orbit", [TRACK]),
+            ReadGroup(
+                "optics",
+                [TWISS],
+                min_interval=slow_read_interval,
+            ),
+        ],
     )
 
     # transfer line, up to the septum exit

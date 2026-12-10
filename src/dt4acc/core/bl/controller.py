@@ -1,8 +1,8 @@
 import asyncio
 import itertools
-import os
 import time
 import traceback
+from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
 from dt4acc.core.interfaces.controller_interface import ControllerInterface
@@ -16,6 +16,21 @@ from dt4acc_lib.model.utils.command import Command, ReadCommand
 logger = get_logger()
 
 
+@dataclass(frozen=True)
+class ReadGroup:
+    """Delayed reads that share a refresh cadence and setting filter."""
+
+    name: str
+    reads: Sequence[ReadCommand]
+    min_interval: float = 0.0
+    affected_by: Optional[Callable[[Command], bool]] = None
+
+    def __post_init__(self):
+        if self.min_interval < 0:
+            raise ValueError("read group min_interval must be non-negative")
+        object.__setattr__(self, "reads", tuple(dict.fromkeys(self.reads)))
+
+
 class Controller(ControllerInterface):
     def __init__(
         self,
@@ -27,30 +42,44 @@ class Controller(ControllerInterface):
         slow_delayed_reads: Sequence[ReadCommand] = (),
         slow_read_interval: float = 1.0,
         slow_read_filter: Optional[Callable[[Command], bool]] = None,
+        read_groups: Optional[Sequence[ReadGroup]] = None,
     ):
         split_reads = fast_delayed_reads is not None or bool(slow_delayed_reads)
+        if read_groups is not None and (default_delayed_reads or split_reads):
+            raise ValueError("pass either read_groups or delayed-read constructor arguments")
         if split_reads and default_delayed_reads:
             raise ValueError(
                 "pass default_delayed_reads only when the controller does not split reads"
             )
+        if split_reads and slow_delayed_reads and slow_read_interval <= 0:
+            raise ValueError("slow_read_interval must be positive")
         self.name = name
         self.mexec = mexec
         self.view = view
-        self.fast_delayed_reads = list(
-            default_delayed_reads if fast_delayed_reads is None else fast_delayed_reads
-        )
-        self.slow_delayed_reads = list(slow_delayed_reads)
-        self.slow_read_filter = slow_read_filter
-        if slow_read_interval <= 0:
-            raise ValueError("slow_read_interval must be positive")
-        self.slow_read_interval = slow_read_interval
-        self._next_slow_read = 0.0
+        if read_groups is not None:
+            self.read_groups = tuple(read_groups)
+        elif split_reads:
+            self.read_groups = (
+                ReadGroup("fast", tuple(fast_delayed_reads or ())),
+                ReadGroup(
+                    "slow",
+                    tuple(slow_delayed_reads),
+                    slow_read_interval,
+                    slow_read_filter,
+                ),
+            )
+        else:
+            self.read_groups = (ReadGroup("default", tuple(default_delayed_reads)),)
+        names = [group.name for group in self.read_groups]
+        if len(set(names)) != len(names):
+            raise ValueError("read group names must be unique")
         self.default_delayed_reads = list(dict.fromkeys(
-            list(default_delayed_reads) + self.fast_delayed_reads + self.slow_delayed_reads
+            read for group in self.read_groups for read in group.reads
         ))
-        self.cmd_queue: asyncio.Queue = None
-        self.slow_cmd_queue: asyncio.Queue = None
-        self._slow_task = None
+        self._group_events = None
+        self._group_tasks = []
+        self._group_last_started = {}
+        self._loop = None
         self._error_state_lock = asyncio.Lock()
         self.pending_task = None
         self.task_counter = itertools.count()
@@ -72,12 +101,10 @@ class Controller(ControllerInterface):
 
         """
         assert self.pending_task is None
-        self.cmd_queue = asyncio.Queue()
-        self.slow_cmd_queue = asyncio.Queue()
-        self._next_slow_read = time.monotonic() + self.slow_read_interval
+        self._group_events = {group.name: asyncio.Event() for group in self.read_groups}
         task_count = next(self.task_counter)
         self.pending_task = asyncio.create_task(
-            self._queue_loop(),
+            self._run_read_groups(),
             name=f"controller-delayed-execution-task-{task_count}",
         )
 
@@ -101,16 +128,12 @@ class Controller(ControllerInterface):
 
         # Always use the shared loop — it's the one we control and is
         # guaranteed to be running. Tango's own loop is not reliable here.
-        async def _create_queue_and_start():
-            self.cmd_queue = asyncio.Queue()
-            self.slow_cmd_queue = asyncio.Queue()
-            self._next_slow_read = time.monotonic() + self.slow_read_interval
+        async def _prepare():
+            self._loop = shared_loop
+            self._group_events = {group.name: asyncio.Event() for group in self.read_groups}
 
-        asyncio.run_coroutine_threadsafe(_create_queue_and_start(), shared_loop).result(
-            timeout=5
-        )
-
-        fut = asyncio.run_coroutine_threadsafe(self._queue_loop(), shared_loop)
+        asyncio.run_coroutine_threadsafe(_prepare(), shared_loop).result(timeout=5)
+        fut = asyncio.run_coroutine_threadsafe(self._run_read_groups(), shared_loop)
         # Todo: should this not assign to pending_task?
         #       compare to check at start
         self.pending_task = fut
@@ -138,10 +161,13 @@ class Controller(ControllerInterface):
             for rcmd, translated in zip(reads, read_result.data):
                 await self.view.dispatch(rcmd, translated)
 
-        # 3. Queue delayed reads
-        await self._enqueue(self.fast_delayed_reads + list(delayed_reads))
-        if self.slow_read_filter is None or self.slow_read_filter(cmd):
-            await self._enqueue_slow(self.slow_delayed_reads)
+        # 3. Mark matching read groups dirty. Each group coalesces updates
+        # while it is calculating and applies its own minimum start interval.
+        for group in self.read_groups:
+            if group.affected_by is None or group.affected_by(cmd):
+                self._mark_group_dirty(group.name)
+        if delayed_reads:
+            asyncio.create_task(self._execute_reads(tuple(dict.fromkeys(delayed_reads))))
 
     async def trigger_read(
         self, reads: Sequence[ReadCommand]
@@ -154,8 +180,8 @@ class Controller(ControllerInterface):
         # most probably the whole system will not work as the
         # developer / user expects
         assert self.default_delayed_reads, "No delayed reads were provided"
-        await self._enqueue(self.fast_delayed_reads)
-        await self._enqueue_slow(self.slow_delayed_reads)
+        for group in self.read_groups:
+            self._mark_group_dirty(group.name)
 
     async def _push_invalid(self) -> None:
         """
@@ -167,74 +193,71 @@ class Controller(ControllerInterface):
         except Exception as exc:
             logger.error("%s: failed to push invalid state: %s", self.name, exc)
 
-    async def _enqueue(self, reads: Sequence[ReadCommand]) -> None:
-        if self.cmd_queue is None:
-            logger.warning(
-                "%s: queue not yet started — delayed reads %s dropped", self.name, reads
-            )
+    def _mark_group_dirty(self, name: str) -> None:
+        if self._group_events is None:
+            logger.warning("%s: read groups are not running; update for %s dropped", self.name, name)
             return
+        event = self._group_events[name]
+        if self._loop is None:
+            self._loop = asyncio.get_running_loop()
         try:
-            await asyncio.wait_for(
-                asyncio.gather(*[self.cmd_queue.put(r) for r in reads]),
-                timeout=0.1,
-            )
-        except asyncio.TimeoutError:
-            logger.warning("%s: queue put timed out — delayed reads dropped", self.name)
+            current_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            current_loop = None
+        if current_loop is self._loop:
+            event.set()
+        else:
+            self._loop.call_soon_threadsafe(event.set)
 
-    async def _enqueue_slow(self, reads: Sequence[ReadCommand]) -> None:
-        if not reads:
-            return
-        if self.slow_cmd_queue is None:
-            logger.warning("%s: slow queue not yet started — delayed reads %s dropped", self.name, reads)
-            return
-        for rcmd in reads:
-            self.slow_cmd_queue.put_nowait(rcmd)
+    def mark_group_refreshed(self, name: str) -> None:
+        """Record an initial read performed outside the delayed-read workers."""
+        if name not in {group.name for group in self.read_groups}:
+            raise KeyError(f"unknown read group {name!r}")
+        self._group_last_started[name] = time.monotonic()
 
-    async def _queue_loop(self) -> None:
-        for step in itertools.count():
-            logger.debug("%s: queue loop step %d", self.name, step)
+    async def _run_read_groups(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        if self._group_events is None:
+            self._group_events = {group.name: asyncio.Event() for group in self.read_groups}
+        self._group_tasks = [
+            asyncio.create_task(self._read_group_loop(group), name=f"{self.name}-{group.name}-reads")
+            for group in self.read_groups
+        ]
+        try:
+            await asyncio.gather(*self._group_tasks)
+        finally:
+            for task in self._group_tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*self._group_tasks, return_exceptions=True)
+            self._group_events = None
+
+    async def _read_group_loop(self, group: ReadGroup) -> None:
+        event = self._group_events[group.name]
+        while True:
+            await event.wait()
+            last_started = self._group_last_started.get(group.name)
+            if group.min_interval:
+                if last_started is None:
+                    last_started = time.monotonic()
+                    self._group_last_started[group.name] = last_started
+                wait = group.min_interval - (time.monotonic() - last_started)
+                if wait > 0:
+                    await asyncio.sleep(wait)
+            # Events set during the wait are coalesced into this latest read.
+            event.clear()
+            self._group_last_started[group.name] = time.monotonic()
             try:
-                await self._queue_step()
+                await self._execute_reads(group.reads)
             except Exception as exc:
-                logger.info("%s: queue loop step %d failed %exc", self.name, step, exc)
-
-    async def _queue_step(self) -> None:
-        # Check that backend is not in error mode
-        # Todo: get_state / acknowlege: communicate messages to backend?
-        #       should the queue be emptied if already in error state?
-        logger.debug("Processing delayed command queue in pid %d", os.getpid())
-        if self.mexec.get_state() in [CalculationStates.error]:
-            await self._acknowledge_if_error()
-            return
-
-        # Drain fast reads promptly, but launch due slow work independently so
-        # continuous fast traffic cannot starve optics and tune refreshes.
-        rcmds = await consume(queue=self.cmd_queue, delay=0.01, max_items=64)
-        if not rcmds:
-            wait = max(0.0, self._next_slow_read - time.monotonic())
-            if wait:
-                rcmds = await consume(queue=self.cmd_queue, delay=min(wait, 0.05))
-        slow_idle = self._slow_task is None or self._slow_task.done()
-        slow_queue_ready = (
-            self.slow_cmd_queue is not None and not self.slow_cmd_queue.empty()
-        )
-        if slow_idle and slow_queue_ready and time.monotonic() >= self._next_slow_read:
-            slow_rcmds = await consume(queue=self.slow_cmd_queue, delay=0.001)
-            self._next_slow_read = time.monotonic() + self.slow_read_interval
-            if slow_rcmds:
-                t_rcmds = tuple(dict.fromkeys(slow_rcmds))
-                self._slow_task = asyncio.create_task(self._execute_reads(t_rcmds))
-        if not rcmds:
-            return
-
-        # Duplicates are dropped while preserving the requested order.
-        t_rcmds = tuple(dict.fromkeys(rcmds))
-        logger.debug("%s: executing fast delayed reads %s", self.name, t_rcmds)
-
-        await self._execute_reads(t_rcmds)
+                logger.error("%s: read group %s failed: %s", self.name, group.name, exc)
 
     async def _execute_reads(self, t_rcmds):
         logger.debug("%s: executing delayed reads %s", self.name, t_rcmds)
+
+        if self.mexec.get_state() == CalculationStates.error:
+            await self._acknowledge_if_error()
+            return
 
         try:
             read_result = await self.mexec.trigger_read(t_rcmds)

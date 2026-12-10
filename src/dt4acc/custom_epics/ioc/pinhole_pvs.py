@@ -13,8 +13,6 @@ the ring's view hands it the orbit and optics there after each new
 calculation (:meth:`View.add_element_views`). Without a closed orbit: NaN and
 a dark image.
 """
-import asyncio
-from copy import deepcopy
 import logging
 from typing import Callable, Dict, List, Mapping, Sequence
 
@@ -23,6 +21,7 @@ from softioc import builder as softioc_builder
 
 from dt4acc.core.bl.emittance import ring_emittance
 from dt4acc.core.bl.shared_event_loop import get_shared_event_loop
+from dt4acc.core.bl.throttled_calculation import ThrottledCalculation
 
 from dt4acc.core.bl.beam_spot import spot_image
 from dt4acc.core.bl.pinhole import NO_BEAM, PLANES, BeamSpot, PinholeCamera, beam_spot
@@ -59,46 +58,52 @@ class RingEmittancePVs:
     backend's lattice) after each slow optics refresh (:func:`hook_emittance`);
     requests that arrive while it runs are coalesced"""
 
-    def __init__(self, lattice: Callable[[], object], emittance: BeamEmittance, builder=softioc_builder):
-        self.lattice = lattice
+    def __init__(
+        self,
+        snapshot: Callable[[], object],
+        emittance: BeamEmittance,
+        builder=softioc_builder,
+        min_update_interval: float = 0.5,
+        loop=None,
+    ):
+        self.snapshot = snapshot
         self.emittance = emittance
-        self._dirty = False
-        self._running = False
+        self.loop = loop or get_shared_event_loop()
         self.rec = {
             plane: builder.aIn(f"beam:emittance:{plane}", initial_value=0.0, PREC=12, EGU="m rad")
             for plane in PLANES
         }
+        self.calculation = ThrottledCalculation(
+            compute=self._calculate,
+            publish=self._publish,
+            min_interval=min_update_interval,
+            loop=self.loop,
+            on_error=self._calculation_failed,
+        )
+
+    def _calculate(self):
+        snapshot = self.snapshot()
+        lattice = snapshot.lattice if hasattr(snapshot, "lattice") else snapshot
+        return ring_emittance(lattice)
+
+    @staticmethod
+    def _calculation_failed(exc):
+        logger.error("emittance: calculation failed: %s", exc)
+        return {plane: float("nan") for plane in PLANES}
 
     def trigger(self) -> None:
-        self._dirty = True
-        if not self._running:
-            self._running = True
-            asyncio.run_coroutine_threadsafe(self._run(), get_shared_event_loop())
+        self.calculation.trigger()
 
-    async def _run(self):
-        try:
-            while self._dirty:
-                self._dirty = False
-                try:
-                    # Copy while we're on the IOC loop so a concurrent lattice
-                    # write cannot change the snapshot halfway through copying.
-                    lattice = deepcopy(self.lattice())
-                    value = await asyncio.to_thread(ring_emittance, lattice)
-                except Exception as exc:
-                    logger.error("emittance: calculation failed: %s", exc)
-                    value = {plane: float("nan") for plane in PLANES}
-                self._publish(value)
-        finally:
-            self._running = False
+    @property
+    def _running(self):
+        return self.calculation._running
 
     def update(self) -> None:
         """Calculate and publish now; scheduled updates use the IOC loop worker."""
         try:
-            lattice = deepcopy(self.lattice())
-            value = ring_emittance(lattice)
+            value = self._calculate()
         except Exception as exc:
-            logger.error("emittance: calculation failed: %s", exc)
-            value = {plane: float("nan") for plane in PLANES}
+            value = self._calculation_failed(exc)
         self._publish(value)
 
     def _publish(self, value: Mapping[str, float]) -> None:
@@ -109,13 +114,10 @@ class RingEmittancePVs:
 
 def hook_emittance(view, emittance: RingEmittancePVs):
     """After new optics are published, calculate the emittance again."""
-    update_twiss = view.update_twiss
-
-    def update_twiss_and_emittance(var, pkg):
-        update_twiss(var, pkg)
+    def update_emittance(var, pkg):
         emittance.trigger()
 
-    view.update_twiss = update_twiss_and_emittance
+    view.on_twiss(update_emittance)
     return view
 
 

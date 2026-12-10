@@ -1,16 +1,18 @@
 import asyncio
+import argparse
 import getpass
-import json
 import logging
+import multiprocessing
 import os
-from functools import lru_cache
+from concurrent.futures import ProcessPoolExecutor
 from importlib import resources
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from softioc import builder, softioc
 
-from dt4acc.core.bl.controller import Controller, read_and_dispatch
+from dt4acc.core.bl.controller import Controller, ReadGroup, read_and_dispatch
+from dt4acc.core.bl.shared_event_loop import get_shared_event_loop
 from dt4acc.core.bl.translating_command_execution_engine import (
     TranslatingCommandExecutionEngine,
 )
@@ -69,38 +71,7 @@ logger = logging.getLogger("dt4acc-bessyii")
 ACCELERATOR_SETUP = ("custom_epics", "data", "standard", "accelerator_setup.json")
 #: the ring's BPMs: its monitors named so (the lattice has other monitors too)
 BPM_PREFIX = "BPMZ"
-OPTICS_AFFECTING_TYPES = {
-    "Quadrupole",
-    "Sextupole",
-    "SkewQuadrupoleCorrector",
-}
-
-
-@lru_cache(maxsize=1)
-def _optics_affecting_device_ids() -> frozenset[str]:
-    setup_path = resources.files("dt4acc").joinpath(*ACCELERATOR_SETUP)
-    elements = json.loads(setup_path.read_text())
-    device_ids = {"master_clock"}
-    for element in elements:
-        if element.get("type") not in OPTICS_AFFECTING_TYPES:
-            continue
-        device_ids.add(element["name"])
-        if element.get("pc"):
-            device_ids.add(element["pc"])
-    return frozenset(device_ids)
-
-
-def command_affects_optics(cmd) -> bool:
-    """Whether a setting should refresh Twiss, tune, and emittance data."""
-    return cmd.id in _optics_affecting_device_ids() and cmd.property in {
-        "main_strength",
-        "powersupply_current",
-        "set_current",
-        "reference_frequency",
-    }
-
-
-async def main():
+async def main(slow_read_interval: Optional[float] = None):
     """Handle all startups
 
     * load liasion manager and translation service
@@ -149,17 +120,25 @@ async def main():
     # noise on the BPMs' readings: off at start (noise:bpm:...)
     noise = BpmNoise()
     view = View(orbit_server=orbit_server, bpms=bpms, bpm_noise=noise.sa)
+    view.defer_element_view_refresh_to_twiss()
 
-    slow_read_interval = float(os.environ.get("DT4ACC_SLOW_READ_INTERVAL", "0.5"))
+    if slow_read_interval is None:
+        slow_read_interval = float(os.environ.get("DT4ACC_SLOW_READ_INTERVAL", "0.5"))
+    if slow_read_interval <= 0:
+        raise ValueError("DT4ACC_SLOW_READ_INTERVAL must be positive")
     controller = Controller(
         name="epics-delegate-ctrller",
         mexec=mexec,
         view=view,
         default_delayed_reads=[],
-        fast_delayed_reads=[ReadCommand("track", "pos")],
-        slow_delayed_reads=[ReadCommand("twiss", "parameters")],
-        slow_read_interval=slow_read_interval,
-        slow_read_filter=command_affects_optics,
+        read_groups=[
+            ReadGroup("orbit", [ReadCommand("track", "pos")]),
+            ReadGroup(
+                "optics",
+                [ReadCommand("twiss", "parameters")],
+                min_interval=slow_read_interval,
+            ),
+        ],
     )
     controller.start()
     if prefix:
@@ -179,11 +158,18 @@ async def main():
         bpms,
         noise=noise.tbt,
         min_update_interval=slow_read_interval,
+        loop=get_shared_event_loop(),
     )
     hook_track_updates(view, tbt)
     initialize_bpm_noise_pvs(noise, builder=builder, on_change={"sa": view.republish_monitors, "tbt": tbt.trigger})
     # pinhole cameras: refresh optics and emittance with the slow read schedule
-    initialise_pinhole_pvs(builder, view, backend)
+    initialise_pinhole_pvs(
+        builder,
+        view,
+        backend,
+        min_update_interval=slow_read_interval,
+        loop=get_shared_event_loop(),
+    )
     # Extra reads at startup
     await read_and_dispatch(
         controller=controller,
@@ -192,7 +178,10 @@ async def main():
     )
     builder.LoadDatabase()
     softioc.iocInit(dispatcher)
-    softioc.interactive_ioc(globals())
+    try:
+        softioc.interactive_ioc(globals())
+    finally:
+        tbt.close()
 
 
 async def initialise_pvs(
@@ -217,7 +206,7 @@ async def initialise_pvs(
         **initialize_machine_info_pvs(builder, n_ref_buckets=400),
         **initialize_survey_info_pvs(builder),
         **initialize_orbit_object_pvs(builder),
-        **initialize_orbit_pvs(builder),
+        **initialize_orbit_pvs(builder, include_update_count=True),
         **initialize_twiss_pvs(builder),
         **initialize_tune_pvs(builder),
         **initialize_other_pvs(builder),
@@ -257,6 +246,8 @@ def initialise_turn_by_turn_pvs(
     bpms: Sequence[str],
     noise: Optional[GaussianAdditiveNoise] = None,
     min_update_interval: float = 0.5,
+    loop=None,
+    executor=None,
 ) -> TurnByTurnPVs:
     """Turn by turn PVs of the ring alone (``TBT:...``, ``<bpm>:signal:tbt:X`` / ``Y``),
     :mod:`dt4acc.core.bl.turn_by_turn`
@@ -264,22 +255,41 @@ def initialise_turn_by_turn_pvs(
     Not part of :func:`initialise_pvs`: the injection twin uses those and
     serves the BPMs' turn by turn data of its own hand over.
     """
+    if executor is None:
+        executor = ProcessPoolExecutor(
+            max_workers=1,
+            mp_context=multiprocessing.get_context("spawn"),
+        )
     return TurnByTurnPVs(
         RingTurnByTurn(backend, bpms),
         builder=builder,
         noise=noise,
         min_update_interval=min_update_interval,
+        loop=loop or get_shared_event_loop(),
+        executor=executor,
     )
 
 
-def initialise_pinhole_pvs(builder, view, backend: SimulatorBackend) -> RingEmittancePVs:
+def initialise_pinhole_pvs(
+    builder,
+    view,
+    backend: SimulatorBackend,
+    min_update_interval: float = 0.5,
+    loop=None,
+) -> RingEmittancePVs:
     """The pinhole cameras (``PINH...``: the yellow pages' family
     ``pinhole_cameras``), views of their elements handed to ``view``, and the
     stored beam's emittance (``beam:emittance:x`` / ``y``), calculated from
     ``backend``'s lattice after each slow optics refresh; also served by the
     injection twin"""
     yellow_pages = load_managers()[0]
-    emittance = RingEmittancePVs(lambda: backend.acc.acc, BeamEmittance(), builder=builder)
+    emittance = RingEmittancePVs(
+        backend.snapshot,
+        BeamEmittance(),
+        builder=builder,
+        min_update_interval=min_update_interval,
+        loop=loop or get_shared_event_loop(),
+    )
     cameras = pinholes(yellow_pages.get(PINHOLE_FAMILY))
     view.add_element_views(initialize_pinhole_pvs(cameras, emittance.emittance, builder=builder))
     hook_emittance(view, emittance)
@@ -288,7 +298,15 @@ def initialise_pinhole_pvs(builder, view, backend: SimulatorBackend) -> RingEmit
 
 def run():
     """console script: the twin runs until its IOC shell ends"""
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description="Run the BESSY II storage-ring twin")
+    parser.add_argument(
+        "--slow-read-interval",
+        type=float,
+        default=None,
+        help="minimum seconds between optics, emittance, and TBT refreshes (default: 0.5)",
+    )
+    args = parser.parse_args()
+    asyncio.run(main(slow_read_interval=args.slow_read_interval))
 
 
 if __name__ == "__main__":

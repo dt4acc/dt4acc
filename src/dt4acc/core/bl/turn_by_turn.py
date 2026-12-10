@@ -17,8 +17,8 @@ The phase space coordinates are named as dt4acc-lib's
 :class:`~dt4acc_lib.model.output.track.ParticleState`:
 ``x, px, y, py, delta, ct``.
 """
-from copy import deepcopy
 from typing import List, Optional, Sequence
+import threading
 
 import at
 import numpy as np
@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict
 
 from dt4acc_lib.model.output.track import ParticleState
 from dt4acc_lib.model.output.track_as_np_wrapper import NPStatesForTurns
+from dt4acc_lib.pyat_simulator.accelerator_simulator import PyATAcceleratorSimulator
 from dt4acc_lib.pyat_simulator.simulator_backend import SimulatorBackend
 
 #: as many turns as the BPM electronics (Libera) record
@@ -118,35 +119,44 @@ class RingTurnByTurn:
         assert len(monitors) > 0, "turn by turn data needs at least one BPM"
         self.backend = backend
         self.monitors = list(monitors)
+        self._settings_lock = threading.Lock()
         self.offset = ParticleState.from_sequence(offset)
         self.n_turns = n_turns
         self._stop_at: Optional[str] = None
 
     def get_stop_at(self) -> Optional[str]:
-        return self._stop_at
+        with self._settings_lock:
+            return self._stop_at
 
     def set_stop_at(self, element: Optional[str]) -> None:
         """the element the beam ends at; None: no stop. ValueError if the
         lattice has not exactly one element of that id (nothing changed then)"""
         check_stop_at(self.backend, element)
-        self._stop_at = element
+        with self._settings_lock:
+            self._stop_at = element
 
     @property
     def n_turns(self) -> int:
-        return self._n_turns
+        with self._settings_lock:
+            return self._n_turns
 
     @n_turns.setter
     def n_turns(self, value: int):
         value = int(value)
         if not 1 <= value <= MAX_TURNS:
             raise ValueError(f"n_turns {value}: expected 1 .. {MAX_TURNS}")
-        self._n_turns = value
+        if hasattr(self, "_settings_lock"):
+            with self._settings_lock:
+                self._n_turns = value
+        else:
+            self._n_turns = value
 
     def set_offset(self, coordinate: str, value: float):
         """one coordinate of the start offset (``COORDINATES``)"""
         if coordinate not in COORDINATES:
             raise ValueError(f"coordinate {coordinate!r}: expected one of {COORDINATES}")
-        setattr(self.offset, coordinate, float(value))
+        with self._settings_lock:
+            setattr(self.offset, coordinate, float(value))
 
     def closed_orbit(self) -> np.ndarray:
         """at the start of the lattice; zero without a closed orbit"""
@@ -157,24 +167,48 @@ class RingTurnByTurn:
         return np.asarray(elem_data.closed_orbit[0], dtype=float)
 
     def snapshot(self):
-        """Copy the lattice and TBT settings before dispatching worker work."""
+        """Copy the backend lattice and TBT settings before worker dispatch."""
+        with self._settings_lock:
+            offset = self.offset.as_array().copy()
+            n_turns = self._n_turns
+            monitors = tuple(self.monitors)
+            stop_at = self._stop_at
+        backend_snapshot = self.backend.snapshot()
         return {
-            "lattice": deepcopy(self.backend.acc.acc),
-            "offset": self.offset.as_array().copy(),
-            "n_turns": self.n_turns,
-            "monitors": tuple(self.monitors),
-            "stop_at": self.get_stop_at(),
+            "backend_snapshot": backend_snapshot,
+            "offset": offset,
+            "n_turns": n_turns,
+            "monitors": monitors,
+            "stop_at": stop_at,
         }
 
     def compute(
         self,
+        snapshot=None,
+        spread: Optional[np.ndarray] = None,
+        *,
         lattice=None,
         offset=None,
         n_turns: Optional[int] = None,
         monitors: Optional[Sequence[str]] = None,
         stop_at: Optional[str] = None,
     ) -> TurnByTurnResult:
-        """Track now, optionally using an immutable lattice/settings snapshot."""
+        """Track one particle or a bunch from a stable lattice/settings snapshot.
+
+        ``spread`` contains per-particle offsets from the closed-orbit start.
+        The keyword-only legacy arguments remain available while callers move
+        to the single ``snapshot`` argument.
+        """
+        backend_snapshot = None
+        if snapshot is None:
+            snapshot = self.snapshot()
+        if snapshot is not None:
+            backend_snapshot = snapshot["backend_snapshot"]
+            lattice = backend_snapshot.lattice
+            offset = snapshot["offset"]
+            n_turns = snapshot["n_turns"]
+            monitors = snapshot["monitors"]
+            stop_at = snapshot["stop_at"]
         offset = self.offset.as_array() if offset is None else np.asarray(offset)
         n_turns = self.n_turns if n_turns is None else n_turns
         monitors = self.monitors if monitors is None else monitors
@@ -185,10 +219,45 @@ class RingTurnByTurn:
         else:
             closed_orbit = self.backend.acc.get_track_parameters(lattice=lattice)[0]
         start = ParticleState.from_sequence(closed_orbit + offset)
+        particles = [start]
+        if spread is not None:
+            particles = [
+                ParticleState.from_sequence(start.as_array() + delta)
+                for delta in np.asarray(spread, dtype=float)
+            ]
         turns = self.backend.compute_track(
-            [start], n_turns, monitors, stop_at=stop_at, lattice=lattice
+            particles,
+            n_turns,
+            monitors,
+            stop_at=stop_at,
+            lattice=lattice,
+            snapshot=backend_snapshot,
         )
         return TurnByTurnResult.from_turns(start, n_turns, monitors, turns)
+
+
+def compute_tbt_snapshot(snapshot, monitors: Sequence[str]) -> TurnByTurnResult:
+    """Process-pool entry point for BESSY's expensive turn-by-turn tracking."""
+    backend_snapshot = snapshot["backend_snapshot"]
+    accelerator = PyATAcceleratorSimulator(
+        at_lattice=backend_snapshot.lattice,
+        twiss_in=backend_snapshot.twiss_in,
+    )
+    backend = SimulatorBackend(acc=accelerator, name="turn-by-turn worker")
+    tbt = RingTurnByTurn(
+        backend,
+        monitors,
+        offset=snapshot["offset"],
+        n_turns=snapshot["n_turns"],
+    )
+    tbt._stop_at = snapshot["stop_at"]
+    return tbt.compute(
+        lattice=backend_snapshot.lattice,
+        offset=snapshot["offset"],
+        n_turns=snapshot["n_turns"],
+        monitors=monitors,
+        stop_at=snapshot["stop_at"],
+    )
 
 
 class LatestTurnByTurn:
@@ -223,4 +292,5 @@ class LatestTurnByTurn:
 __all__: Sequence[str] = [
     "COORDINATES", "DEFAULT_OFFSET", "DEFAULT_TURNS", "MAX_TURNS", "UNITS",
     "LatestTurnByTurn", "RingTurnByTurn", "TurnByTurnResult", "check_stop_at", "parse_stop_at", "ring_monitors",
+    "compute_tbt_snapshot",
 ]

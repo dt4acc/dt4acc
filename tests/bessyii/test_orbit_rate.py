@@ -14,7 +14,7 @@ import pytest
 # Load EPICS record types before importing modules that use them.
 from softioc import builder as _softioc_builder  # noqa: F401
 
-from dt4acc.core.bl.controller import Controller
+from dt4acc.core.bl.controller import Controller, ReadGroup, read_and_dispatch
 from dt4acc.core.bl.translating_command_execution_engine import TranslatingCommandExecutionEngine
 from dt4acc.custom_epics.ioc.turn_by_turn import hook_track_updates
 from dt4acc.custom_epics.ioc.view import View
@@ -22,7 +22,6 @@ from dt4acc.custom_facility.bessyii.liasion_translator_setup import load_manager
 from dt4acc.custom_facility.bessyii.provide_lattice import provide_backend_encapsulating_lattice
 from dt4acc.custom_facility.bessyii.run_bessyii_twin import (
     BPM_PREFIX,
-    command_affects_optics,
     initialise_pinhole_pvs,
     initialise_pvs,
     initialise_turn_by_turn_pvs,
@@ -75,10 +74,10 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
         mexec=mexec,
         view=view,
         default_delayed_reads=[],
-        fast_delayed_reads=[TRACK],
-        slow_delayed_reads=[ReadCommand("twiss", "parameters")],
-        slow_read_interval=0.5,
-        slow_read_filter=command_affects_optics,
+        read_groups=[
+            ReadGroup("orbit", [TRACK]),
+            ReadGroup("optics", [ReadCommand("twiss", "parameters")], min_interval=0.5),
+        ],
     )
     builder = RecordingBuilder()
     builder.SetDeviceName("TEST")
@@ -102,10 +101,34 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
             )
             current = float(current_result.all_readings()[0].payload)
 
-            # Warm the orbit path before timing the scan.
-            await backend.read("track", "pos")
+            # Run the same initial read path as the IOC before timing writes.
+            await read_and_dispatch(controller, view, [TRACK, ReadCommand("twiss", "parameters")])
+            tbt_deadline = asyncio.get_running_loop().time() + 5.0
+            while tbt.count < 1:
+                assert asyncio.get_running_loop().time() < tbt_deadline
+                await asyncio.sleep(0.01)
+            controller.mark_group_refreshed("orbit")
+            controller.mark_group_refreshed("optics")
+            tbt_publish_times = []
+            publish_tbt = tbt.calculation.publish
+            publish_durations = []
+            publish_result = tbt.publish
+
+            def timed_tbt_publish(result):
+                started = time.monotonic()
+                publish_result(result)
+                publish_durations.append(time.monotonic() - started)
+
+            tbt.publish = timed_tbt_publish
+
+            def record_tbt_publish(result):
+                tbt_publish_times.append(time.monotonic())
+                publish_tbt(result)
+
+            tbt.calculation.publish = record_tbt_publish
             view.update_times.clear()
             scan_start = time.monotonic()
+            write_times = []
             for index in range(10):
                 target_time = scan_start + index * 0.1
                 await asyncio.sleep(max(0.0, target_time - time.monotonic()))
@@ -113,19 +136,33 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
                     cmd=Command(STEERER_SUPPLY, "set_current", current + (index + 1) * 1e-6, None),
                     reads=[],
                 )
+                write_times.append(time.monotonic())
+            scan_end = time.monotonic()
             # Let the final queued orbit reach the BPM view.
             deadline = asyncio.get_running_loop().time() + 1.0
-            while len(view.update_times) < 10:
+            while len(view.update_times) < 10 or len(tbt_publish_times) < 2:
                 remaining = deadline - asyncio.get_running_loop().time()
-                assert remaining > 0, f"only {len(view.update_times)} orbit updates reached the BPM view"
+                assert remaining > 0, (
+                    f"only {len(view.update_times)} orbit updates reached the BPM view; "
+                    f"TBT publishes={len(tbt_publish_times)}; "
+                    f"TBT publish durations={[round(t, 3) for t in publish_durations]}; "
+                    f"write_times={[round(t - scan_start, 3) for t in write_times]}; "
+                    f"orbit_times={[round(t - scan_start, 3) for t in view.update_times]}"
+                )
                 view.updated.clear()
                 try:
                     await asyncio.wait_for(view.updated.wait(), timeout=remaining)
                 except asyncio.TimeoutError:
                     raise AssertionError(
-                        f"only {len(view.update_times)} orbit updates reached the BPM view"
+                        f"only {len(view.update_times)} orbit updates reached the BPM view; "
+                        f"TBT publishes={len(tbt_publish_times)}; "
+                        f"TBT publish durations={[round(t, 3) for t in publish_durations]}; "
+                        f"write_times={[round(t - scan_start, 3) for t in write_times]}; "
+                        f"orbit_times={[round(t - scan_start, 3) for t in view.update_times]}"
                     ) from None
             assert math.isfinite(builder.records[BPM_X].get())
+            assert view.process_variables[ReadCommand("beam", "orbit_count")].get() >= 10
+            assert tbt_publish_times[1] <= scan_end, "turn-by-turn did not refresh during the 10 Hz scan"
             measured_rate = 9 / (view.update_times[9] - view.update_times[0])
             assert len(view.update_times) >= 10, (
                 f"only {len(view.update_times)} orbit updates for 10 writes at 10 Hz"
@@ -145,26 +182,11 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
             assert latency <= 0.1, f"single orbit update latency: {latency:.3f}s"
         finally:
             controller.pending_task.cancel()
-            if controller._slow_task is not None:
-                controller._slow_task.cancel()
             await asyncio.gather(controller.pending_task, return_exceptions=True)
-            if controller._slow_task is not None:
-                await asyncio.gather(controller._slow_task, return_exceptions=True)
             tbt_deadline = asyncio.get_running_loop().time() + 2.0
             while tbt._running:
                 assert asyncio.get_running_loop().time() < tbt_deadline, "turn-by-turn task did not finish"
                 await asyncio.sleep(0.01)
+            tbt.close()
 
     asyncio.run(measure())
-
-
-def test_slow_optics_reads_follow_optics_affecting_settings():
-    assert not command_affects_optics(
-        Command(STEERER_SUPPLY, "set_current", 1.0, None)
-    )
-    assert command_affects_optics(
-        Command("Q1PDR", "set_current", 1.0, None)
-    )
-    assert command_affects_optics(
-        Command("master_clock", "reference_frequency", 500e6, None)
-    )
