@@ -171,7 +171,7 @@ async def main():
         initialise_lattice_pvs(builder, backend=backend, lattice=lattice, liaison_manager=lm,
                                controller=controller, view=view, bpms=bpms)
     )
-    # turn by turn data at the BPMs, recomputed after each slow optics refresh
+    # turn by turn data at the BPMs, recomputed after each fast orbit update
     tbt = initialise_turn_by_turn_pvs(builder, backend, bpms, noise=noise.tbt)
     hook_track_updates(view, tbt)
     initialize_bpm_noise_pvs(noise, builder=builder, on_change={"sa": view.republish_monitors, "tbt": tbt.trigger})

@@ -5,6 +5,7 @@ than the tune count and optics.
 """
 import asyncio
 import math
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -158,3 +159,63 @@ def test_delayed_reads_dispatched_in_their_order(queued):
 
     asyncio.run(step())
     assert view.order == [TRACK, TWISS]
+
+
+def test_due_slow_reads_run_during_a_fast_queue_burst():
+    view = RecordingView()
+    controller = Controller(
+        name="test",
+        mexec=Engine(),
+        view=view,
+        default_delayed_reads=[],
+        fast_delayed_reads=[TRACK],
+        slow_delayed_reads=[TWISS],
+    )
+
+    async def step():
+        controller.cmd_queue = asyncio.Queue()
+        controller.slow_cmd_queue = asyncio.Queue()
+        for _ in range(100):
+            controller.cmd_queue.put_nowait(TRACK)
+        controller.slow_cmd_queue.put_nowait(TWISS)
+        controller._next_slow_read = time.monotonic() - 1
+        await controller._queue_step()
+        assert controller._slow_task is not None
+        await controller._slow_task
+
+    asyncio.run(step())
+    assert set(view.order) == {TRACK, TWISS}
+
+
+def test_concurrent_error_reads_acknowledge_only_once():
+    class ErrorEngine(Engine):
+        def __init__(self):
+            self.state = CalculationStates.error
+            self.acknowledgements = 0
+
+        def get_state(self):
+            return self.state
+
+        async def trigger_read(self, rcmds):
+            await asyncio.sleep(0)
+            return await super().trigger_read(rcmds)
+
+        async def acknowledge(self):
+            await asyncio.sleep(0)
+            if self.state != CalculationStates.error:
+                raise RuntimeError("backend is no longer in error state")
+            self.acknowledgements += 1
+            self.state = CalculationStates.acknowledged
+
+    engine = ErrorEngine()
+    controller = Controller(name="test", mexec=engine, view=RecordingView(), default_delayed_reads=[])
+
+    async def run_reads():
+        await asyncio.gather(
+            controller._execute_reads((TRACK,)),
+            controller._execute_reads((TWISS,)),
+        )
+
+    asyncio.run(run_reads())
+    assert engine.acknowledgements == 1
+    assert engine.state == CalculationStates.acknowledged

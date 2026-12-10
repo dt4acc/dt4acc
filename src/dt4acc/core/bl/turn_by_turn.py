@@ -17,6 +17,7 @@ The phase space coordinates are named as dt4acc-lib's
 :class:`~dt4acc_lib.model.output.track.ParticleState`:
 ``x, px, y, py, delta, ct``.
 """
+from copy import deepcopy
 from typing import List, Optional, Sequence
 
 import at
@@ -155,11 +156,39 @@ class RingTurnByTurn:
         _, __, elem_data = optics
         return np.asarray(elem_data.closed_orbit[0], dtype=float)
 
-    def compute(self) -> TurnByTurnResult:
-        """tracks now"""
-        start = ParticleState.from_sequence(self.closed_orbit() + self.offset.as_array())
-        turns = self.backend.compute_track([start], self.n_turns, self.monitors, stop_at=self.get_stop_at())
-        return TurnByTurnResult.from_turns(start, self.n_turns, self.monitors, turns)
+    def snapshot(self):
+        """Copy the lattice and TBT settings before dispatching worker work."""
+        return {
+            "lattice": deepcopy(self.backend.acc.acc),
+            "offset": self.offset.as_array().copy(),
+            "n_turns": self.n_turns,
+            "monitors": tuple(self.monitors),
+            "stop_at": self.get_stop_at(),
+        }
+
+    def compute(
+        self,
+        lattice=None,
+        offset=None,
+        n_turns: Optional[int] = None,
+        monitors: Optional[Sequence[str]] = None,
+        stop_at: Optional[str] = None,
+    ) -> TurnByTurnResult:
+        """Track now, optionally using an immutable lattice/settings snapshot."""
+        offset = self.offset.as_array() if offset is None else np.asarray(offset)
+        n_turns = self.n_turns if n_turns is None else n_turns
+        monitors = self.monitors if monitors is None else monitors
+        stop_at = self.get_stop_at() if lattice is None and stop_at is None else stop_at
+
+        if lattice is None:
+            closed_orbit = self.closed_orbit()
+        else:
+            closed_orbit = self.backend.acc.get_track_parameters(lattice=lattice)[0]
+        start = ParticleState.from_sequence(closed_orbit + offset)
+        turns = self.backend.compute_track(
+            [start], n_turns, monitors, stop_at=stop_at, lattice=lattice
+        )
+        return TurnByTurnResult.from_turns(start, n_turns, monitors, turns)
 
 
 class LatestTurnByTurn:

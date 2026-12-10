@@ -51,6 +51,7 @@ class Controller(ControllerInterface):
         self.cmd_queue: asyncio.Queue = None
         self.slow_cmd_queue: asyncio.Queue = None
         self._slow_task = None
+        self._error_state_lock = asyncio.Lock()
         self.pending_task = None
         self.task_counter = itertools.count()
 
@@ -203,26 +204,26 @@ class Controller(ControllerInterface):
         #       should the queue be emptied if already in error state?
         logger.debug("Processing delayed command queue in pid %d", os.getpid())
         if self.mexec.get_state() in [CalculationStates.error]:
-
-            await self._push_invalid()
-            await self.mexec.acknowledge()
+            await self._acknowledge_if_error()
             return
 
-        # Drain the fast queue promptly. Slow reads run only when due and are
-        # coalesced, so a burst of settings cannot make optics monopolize the loop.
-        rcmds = await consume(queue=self.cmd_queue, delay=0.01)
+        # Drain fast reads promptly, but launch due slow work independently so
+        # continuous fast traffic cannot starve optics and tune refreshes.
+        rcmds = await consume(queue=self.cmd_queue, delay=0.01, max_items=64)
         if not rcmds:
             wait = max(0.0, self._next_slow_read - time.monotonic())
             if wait:
                 rcmds = await consume(queue=self.cmd_queue, delay=min(wait, 0.05))
         slow_idle = self._slow_task is None or self._slow_task.done()
-        if not rcmds and slow_idle and not self.slow_cmd_queue.empty() and time.monotonic() >= self._next_slow_read:
-            rcmds = await consume(queue=self.slow_cmd_queue, delay=0.001)
+        slow_queue_ready = (
+            self.slow_cmd_queue is not None and not self.slow_cmd_queue.empty()
+        )
+        if slow_idle and slow_queue_ready and time.monotonic() >= self._next_slow_read:
+            slow_rcmds = await consume(queue=self.slow_cmd_queue, delay=0.001)
             self._next_slow_read = time.monotonic() + self.slow_read_interval
-            if rcmds:
-                t_rcmds = tuple(dict.fromkeys(rcmds))
+            if slow_rcmds:
+                t_rcmds = tuple(dict.fromkeys(slow_rcmds))
                 self._slow_task = asyncio.create_task(self._execute_reads(t_rcmds))
-            return
         if not rcmds:
             return
 
@@ -241,14 +242,14 @@ class Controller(ControllerInterface):
             logger.error("%s: backend read failed for %s: %s", self.name, t_rcmds, exc)
             traceback.print_exc()
             # Push NaN to all virtual devices so clients know data is invalid
-            await self._push_invalid()
-            if self.mexec.get_state() in [CalculationStates.error]:
-                await self.mexec.acknowledge()
+            if self.mexec.get_state() == CalculationStates.error:
+                await self._acknowledge_if_error()
+            else:
+                await self._push_invalid()
             return  # never kill the loop
 
         if self.mexec.get_state() in [CalculationStates.error]:
-            await self._push_invalid()
-            await self.mexec.acknowledge()
+            await self._acknowledge_if_error()
 
         if len(read_result.data) != len(t_rcmds):
             logger.error(
@@ -270,11 +271,27 @@ class Controller(ControllerInterface):
                 traceback.print_exc()
                 # continue processing remaining results
 
+    async def _acknowledge_if_error(self) -> None:
+        """Publish invalid readings and acknowledge a backend error at most once."""
+        async with self._error_state_lock:
+            if self.mexec.get_state() != CalculationStates.error:
+                return
+            await self._push_invalid()
+            if self.mexec.get_state() == CalculationStates.error:
+                try:
+                    await self.mexec.acknowledge()
+                except Exception as exc:
+                    logger.error(
+                        "%s: backend error acknowledgement failed: %s", self.name, exc
+                    )
 
-async def consume(queue: asyncio.Queue, delay: float) -> Sequence[ReadCommand]:
+
+async def consume(
+    queue: asyncio.Queue, delay: float, max_items: Optional[int] = None
+) -> Sequence[ReadCommand]:
     """Drain the queue, waiting up to `delay` seconds for the first item."""
     rcmds = []
-    while True:
+    while max_items is None or len(rcmds) < max_items:
         try:
             rcmd = await asyncio.wait_for(queue.get(), timeout=delay)
         except asyncio.TimeoutError:

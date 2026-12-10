@@ -42,7 +42,7 @@ logger = logging.getLogger("dt4acc")
 
 
 class TurnByTurnPVs:
-    """Turn by turn data; recomputed after optics refresh or TBT setting changes."""
+    """Turn by turn data; recomputed after orbit updates or TBT setting changes."""
 
     def __init__(self, tbt: RingTurnByTurn, builder=softioc_builder, noise: Optional[GaussianAdditiveNoise] = None):
         """``noise`` [m]: on the BPMs' turn by turn readings (``BpmNoise.tbt``)"""
@@ -97,7 +97,8 @@ class TurnByTurnPVs:
             while self._dirty:
                 self._dirty = False
                 try:
-                    result = await asyncio.to_thread(self.tbt.compute)
+                    snapshot = self.tbt.snapshot()
+                    result = await asyncio.to_thread(self.tbt.compute, **snapshot)
                     self.publish(result)
                 except Exception as exc:
                     logger.error("turn by turn: tracking failed: %s", exc)
@@ -123,14 +124,16 @@ class TurnByTurnPVs:
 
 
 def hook_track_updates(view, tbt: TurnByTurnPVs):
-    """After optics refresh, recompute turn by turn data from its closed orbit."""
-    update_twiss = view.update_twiss
+    """After every closed-orbit update, recompute turn by turn data."""
+    update_track = view.update_track
 
-    def update_twiss_and_tbt(var, pkg):
-        update_twiss(var, pkg)
-        tbt.trigger()
+    def update_track_and_tbt(var, pkg):
+        update_track(var, pkg)
+        (reading,) = pkg.readings
+        if reading.payload is not None:
+            tbt.trigger()
 
-    view.update_twiss = update_twiss_and_tbt
+    view.update_track = update_track_and_tbt
     return view
 
 
