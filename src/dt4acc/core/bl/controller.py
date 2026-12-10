@@ -3,7 +3,7 @@ import itertools
 import os
 import time
 import traceback
-from typing import Sequence
+from typing import Optional, Sequence
 
 from dt4acc.core.interfaces.controller_interface import ControllerInterface
 from dt4acc.core.interfaces.view_interface import ViewInterface
@@ -23,14 +23,21 @@ class Controller(ControllerInterface):
         mexec: CommandExecutionEngine,
         view: ViewInterface,
         default_delayed_reads: Sequence[ReadCommand],
-        fast_delayed_reads: Sequence[ReadCommand] = (),
+        fast_delayed_reads: Optional[Sequence[ReadCommand]] = None,
         slow_delayed_reads: Sequence[ReadCommand] = (),
         slow_read_interval: float = 1.0,
     ):
+        split_reads = fast_delayed_reads is not None or bool(slow_delayed_reads)
+        if split_reads and default_delayed_reads:
+            raise ValueError(
+                "pass default_delayed_reads only when the controller does not split reads"
+            )
         self.name = name
         self.mexec = mexec
         self.view = view
-        self.fast_delayed_reads = list(fast_delayed_reads or default_delayed_reads)
+        self.fast_delayed_reads = list(
+            default_delayed_reads if fast_delayed_reads is None else fast_delayed_reads
+        )
         self.slow_delayed_reads = list(slow_delayed_reads)
         if slow_read_interval <= 0:
             raise ValueError("slow_read_interval must be positive")
@@ -64,6 +71,7 @@ class Controller(ControllerInterface):
         assert self.pending_task is None
         self.cmd_queue = asyncio.Queue()
         self.slow_cmd_queue = asyncio.Queue()
+        self._next_slow_read = time.monotonic() + self.slow_read_interval
         task_count = next(self.task_counter)
         self.pending_task = asyncio.create_task(
             self._queue_loop(),
@@ -93,6 +101,7 @@ class Controller(ControllerInterface):
         async def _create_queue_and_start():
             self.cmd_queue = asyncio.Queue()
             self.slow_cmd_queue = asyncio.Queue()
+            self._next_slow_read = time.monotonic() + self.slow_read_interval
 
         asyncio.run_coroutine_threadsafe(_create_queue_and_start(), shared_loop).result(
             timeout=5
@@ -214,9 +223,7 @@ class Controller(ControllerInterface):
         if not rcmds:
             return
 
-        # duplicates dropped, the order kept: the twins list the orbit
-        # ("track") before the optics ("twiss"), whose tunes count
-        # TUNEZR:count up last, when this step's results are all out
+        # Duplicates are dropped while preserving the requested order.
         t_rcmds = tuple(dict.fromkeys(rcmds))
         logger.debug("%s: executing fast delayed reads %s", self.name, t_rcmds)
 

@@ -323,11 +323,9 @@ class View(ViewInterface):
         raise KeyError("no master clock record (master_clock:freq or master_clock:reference_frequency)")
 
     def update_tune(self, var: ReadCommand, pkg):
-        """Sets the tunes from the twiss, then counts ``TUNEZR:count`` up
-
-        The count goes up once per computation, also when it gave no
-        tunes (NaN): a client that changed a magnet waits for it to move,
-        then reads the tunes, the orbit and the optics of that change.
+        """Update tunes from Twiss, then increment ``TUNEZR:count`` once per
+        optics refresh, including a refresh with no tunes (NaN). The orbit can
+        already reflect a newer setting because its reads run independently.
         """
         try:
             self._set_tunes(var, pkg)

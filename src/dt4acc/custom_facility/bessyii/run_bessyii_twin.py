@@ -123,7 +123,7 @@ async def main():
         name="epics-delegate-ctrller",
         mexec=mexec,
         view=view,
-        default_delayed_reads=[ReadCommand("track", "pos"), ReadCommand("twiss", "parameters")],
+        default_delayed_reads=[],
         fast_delayed_reads=[ReadCommand("track", "pos")],
         slow_delayed_reads=[ReadCommand("twiss", "parameters")],
         slow_read_interval=float(os.environ.get("DT4ACC_SLOW_READ_INTERVAL", "0.5")),
@@ -228,7 +228,7 @@ def initialise_pinhole_pvs(builder, view, backend: SimulatorBackend) -> RingEmit
     """The pinhole cameras (``PINH...``: the yellow pages' family
     ``pinhole_cameras``), views of their elements handed to ``view``, and the
     stored beam's emittance (``beam:emittance:x`` / ``y``), calculated from
-    ``backend``'s lattice after each new closed orbit; also served by the
+    ``backend``'s lattice after each slow optics refresh; also served by the
     injection twin"""
     yellow_pages = load_managers()[0]
     emittance = RingEmittancePVs(lambda: backend.acc.acc, BeamEmittance(), builder=builder)

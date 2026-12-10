@@ -1,7 +1,7 @@
-"""``TUNEZR:count`` goes up once per computation, after its orbit and optics
+"""``TUNEZR:count`` goes up once per optics/tune refresh.
 
-Clients (e.g. ``scripts/kit/demo_plots.py``) change a magnet, wait for the
-count to move, then read tunes, orbit and optics of that change.
+In twins with separate read schedules, the orbit can reflect newer settings
+than the tune count and optics.
 """
 import asyncio
 import math
@@ -74,6 +74,29 @@ def test_no_count_record_no_error():
     view = View()
     view.update_process_variables({ReadCommand("tune", p): Record(0.0) for p in ("flq_x", "flq_y", "x", "y")})
     view.update_tune(TWISS, reading(TWISS, None))
+
+
+def test_split_reads_require_default_list_to_be_empty():
+    with pytest.raises(ValueError, match="only when the controller does not split"):
+        Controller(
+            name="test",
+            mexec=Engine(),
+            view=RecordingView(),
+            default_delayed_reads=[TRACK],
+            fast_delayed_reads=[],
+            slow_delayed_reads=[TWISS],
+        )
+
+    controller = Controller(
+        name="test",
+        mexec=Engine(),
+        view=RecordingView(),
+        default_delayed_reads=[],
+        fast_delayed_reads=[],
+        slow_delayed_reads=[TWISS],
+    )
+    assert controller.fast_delayed_reads == []
+    assert controller.slow_delayed_reads == [TWISS]
 
 
 class RecordingView:

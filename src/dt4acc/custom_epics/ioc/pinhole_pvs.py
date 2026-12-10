@@ -5,7 +5,7 @@
 * ``<camera>:image``: ``image:height`` rows of ``image:width`` pixels of
   ``image:pixel`` mm, row 0 at the top (:mod:`dt4acc.core.bl.beam_spot`)
 * ``beam:emittance:x`` / ``y`` [m rad]: of the stored beam, calculated from
-  the ring's lattice after each new closed orbit
+  the ring's lattice after each slow optics refresh
   (:mod:`dt4acc.core.bl.emittance`); read only
 
 Each camera is a view of its lattice element (:class:`PinholeCameraView`):
@@ -56,7 +56,7 @@ class BeamEmittance:
 
 class RingEmittancePVs:
     """``beam:emittance:x`` / ``y``: calculated from ``lattice()`` (the ring
-    backend's lattice) after each new closed orbit (:func:`hook_emittance`);
+    backend's lattice) after each slow optics refresh (:func:`hook_emittance`);
     requests that arrive while it runs are coalesced"""
 
     def __init__(self, lattice: Callable[[], object], emittance: BeamEmittance, builder=softioc_builder):
@@ -79,18 +79,29 @@ class RingEmittancePVs:
         try:
             while self._dirty:
                 self._dirty = False
-                await self.update()
+                try:
+                    # Copy while we're on the IOC loop so a concurrent lattice
+                    # write cannot change the snapshot halfway through copying.
+                    lattice = deepcopy(self.lattice())
+                    value = await asyncio.to_thread(ring_emittance, lattice)
+                except Exception as exc:
+                    logger.error("emittance: calculation failed: %s", exc)
+                    value = {plane: float("nan") for plane in PLANES}
+                self._publish(value)
         finally:
             self._running = False
 
-    async def update(self) -> None:
-        """Calculate from a stable lattice snapshot without blocking the IOC loop."""
+    def update(self) -> None:
+        """Calculate and publish now; scheduled updates use the IOC loop worker."""
         try:
             lattice = deepcopy(self.lattice())
-            value = await asyncio.to_thread(ring_emittance, lattice)
+            value = ring_emittance(lattice)
         except Exception as exc:
             logger.error("emittance: calculation failed: %s", exc)
             value = {plane: float("nan") for plane in PLANES}
+        self._publish(value)
+
+    def _publish(self, value: Mapping[str, float]) -> None:
         for plane in PLANES:
             self.rec[plane].set(value[plane])
         self.emittance.update(value)
