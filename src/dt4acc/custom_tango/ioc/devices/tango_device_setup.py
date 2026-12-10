@@ -98,6 +98,12 @@ def _bpm_orbit_index_and_s_pos(bpm: dict, positions: dict[str, tuple[int, float]
     """Orbit index (-1 if not in the lattice) and s position of a setup BPM entry.
     A s_pos of 0.0 in the setup file is taken as unknown and filled from the lattice."""
     orbit_index, lattice_s_pos = positions.get(bpm.get("uuid"), (-1, 0.0))
+    if orbit_index < 0 and positions:
+        # catalogue and lattice do not match: the BPM device would never move
+        logger.warning(
+            "BPM %s: uuid %r not found in the lattice, its x/y will stay at 0",
+            bpm.get("name"), bpm.get("uuid"),
+        )
     s_pos = float(bpm.get("s_pos", 0.0)) or lattice_s_pos
     return orbit_index, s_pos
 
