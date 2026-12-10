@@ -11,14 +11,19 @@ from typing import Iterable, List, Dict, Any, Optional
 # locate and load the data file — lazy, configurable at runtime
 # -----------------------------------------------------------------
 
-_DEFAULT_DATA_FILE = Path.home() / "Documents" / "dt4acc_config_data" / "accelerator_setup.json"
-_DATA_FILE = Path(os.environ.get("DT4ACC_ACCELERATOR_SETUP_FILE", _DEFAULT_DATA_FILE))
+# No default file: the catalogue must match the lattice, so it is always given
+# explicitly, through DT4ACC_ACCELERATOR_SETUP_FILE or configure_data_file().
+ACCELERATOR_SETUP_ENV = "DT4ACC_ACCELERATOR_SETUP_FILE"
+_DATA_FILE: Optional[Path] = (
+    Path(os.environ[ACCELERATOR_SETUP_ENV]) if os.environ.get(ACCELERATOR_SETUP_ENV) else None
+)
 _DATA: Optional[List[Dict[str, Any]]] = None
 
 
-def configure_data_file(path: "str | Path") -> None:
+def configure_data_file(path: "str | Path | None") -> None:
+    """Use this catalogue file from now on; None unsets it."""
     global _DATA_FILE, _DATA
-    _DATA_FILE = Path(path)
+    _DATA_FILE = Path(path) if path is not None else None
     _DATA = None
 
 
@@ -29,14 +34,36 @@ def configure_data(records: List[Dict[str, Any]]) -> None:
     _DATA = list(records)
 
 
-def get_data_file() -> Path:
+def get_data_file() -> Optional[Path]:
+    """The configured catalogue file, or None when none was given."""
+    return _DATA_FILE
+
+
+def configure_default_data_file(path: "str | Path") -> Path:
+    """For a facility that keeps its own default catalogue: use path unless a
+    catalogue was already given, and export it for spawned server processes.
+    Returns the catalogue file in use."""
+    if _DATA_FILE is None:
+        configure_data_file(path)
+    os.environ[ACCELERATOR_SETUP_ENV] = str(_DATA_FILE)
+    return _DATA_FILE
+
+
+def require_data_file() -> Path:
+    """The configured catalogue file; a clear error when none was given."""
+    if _DATA_FILE is None:
+        raise RuntimeError(
+            "No dt4acc accelerator setup file configured: set "
+            f"{ACCELERATOR_SETUP_ENV} or pass --accelerator-setup-file "
+            "(the device catalogue matching the lattice)"
+        )
     return _DATA_FILE
 
 
 def _data() -> List[Dict[str, Any]]:
     global _DATA
     if _DATA is None:
-        with _DATA_FILE.open() as fp:
+        with require_data_file().open() as fp:
             _DATA = json.load(fp)
     return _DATA
 
