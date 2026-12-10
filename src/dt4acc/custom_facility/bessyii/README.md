@@ -132,8 +132,11 @@ What else to read:
 The closed orbit is calculated as soon as a setting changes, so a scan of up
 to 10 settings a second gets one orbit per setting. Optics, tunes, emittance
 and turn-by-turn data refresh at most once every 0.5 seconds, also during a
-scan. They are calculated in two helper processes, so they do not slow down
-the orbit. Change the 0.5 seconds with `DT4ACC_SLOW_READ_INTERVAL` or
+scan. The twin calculates in helper processes: two for the orbit, two for
+the slower results, so that they do not slow down each other or the PVs.
+It needs 5 CPU cores for this (the twin and its 4 helpers); with fewer, the
+orbit can take longer than 0.1 s.
+Change the 0.5 seconds with `DT4ACC_SLOW_READ_INTERVAL` or
 `dt4acc_bessyii --slow-read-interval SECONDS` (a positive number).
 
 Magnets (`<magnet>:Cm:set`, `x:set`, `y:set`) exist only in the twin, for debugging.

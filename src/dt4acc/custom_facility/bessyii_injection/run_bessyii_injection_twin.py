@@ -43,7 +43,7 @@ from dt4acc.config.data.querries import configure_data_file
 from dt4acc.core.bl.controller import Controller, ReadGroup, read_and_dispatch
 from dt4acc.core.bl import random_numbers
 from dt4acc.core.bl.noise import BpmNoise
-from dt4acc.core.bl.physics_workers import physics_workers
+from dt4acc.core.bl.physics_workers import freeze_startup_objects, ring_workers
 from dt4acc.core.bl.translating_command_execution_engine import TranslatingCommandExecutionEngine
 from dt4acc.custom_epics.ioc.controller import dispatcher
 from dt4acc.custom_epics.ioc.noise_pvs import initialize_bpm_noise_pvs
@@ -112,12 +112,16 @@ class InjectionTwin:
     noise: BpmNoise = field(default_factory=BpmNoise)
     #: processes for the ring's optics and emittance (physics_workers); None: in this process
     workers: Optional[Executor] = None
+    #: processes for the ring's closed orbit alone; None: in this process
+    orbit_worker: Optional[Executor] = None
 
 
-def assemble(prefix: str, *, orbit_servers: bool = True, workers: Optional[Executor] = None) -> InjectionTwin:
+def assemble(prefix: str, *, orbit_servers: bool = True, workers: Optional[Executor] = None,
+             orbit_worker: Optional[Executor] = None) -> InjectionTwin:
     """Models, controllers and views; ``orbit_servers``: the PVA servers of the
     BPM structures (``ORBITCC``), left out in tests; ``workers``: processes
-    for the ring's optics and emittance (None: in this process)"""
+    for the ring's optics and emittance, ``orbit_worker``: one for its closed
+    orbit alone (None: in this process)"""
 
     def orbit_server(p, **kwargs):
         return OrbitTwinServer(f"{p}:ORBITCC:rdBpm", f"{p}:ORBITCC:rdModel", **kwargs) if orbit_servers else None
@@ -125,7 +129,10 @@ def assemble(prefix: str, *, orbit_servers: bool = True, workers: Optional[Execu
     noise = BpmNoise()
     # storage ring
     ring_backend = provide_backend_encapsulating_lattice()
-    ring_backend.optics_executor = workers
+    if workers is not None:
+        ring_backend.optics_executor = workers
+    if orbit_worker is not None:
+        ring_backend.orbit_executor = orbit_worker
     _, ring_lm, ring_ts, _ = load_managers()
     ring_bpms = [e.FamName for e in ring_backend.acc.acc if isinstance(e, at.Monitor) and e.FamName.startswith("BPMZ")]
     ring_view = View(orbit_server=orbit_server(prefix), bpms=ring_bpms, bpm_noise=noise.sa)
@@ -139,7 +146,7 @@ def assemble(prefix: str, *, orbit_servers: bool = True, workers: Optional[Execu
         view=ring_view,
         default_delayed_reads=[],
         read_groups=[
-            ReadGroup("orbit", [TRACK]),
+            ReadGroup("orbit", [TRACK], max_concurrent=2),
             ReadGroup(
                 "optics",
                 [TWISS],
@@ -169,7 +176,8 @@ def assemble(prefix: str, *, orbit_servers: bool = True, workers: Optional[Execu
                                  line_blocked=line_view.beam_stopped)
     return InjectionTwin(ring_backend=ring_backend, ring=ring, ring_view=ring_view, line=line,
                          line_backend=line_backend, line_monitors=line_monitors, tl=tl, line_view=line_view,
-                         handover=handover, noise=noise, workers=workers)
+                         handover=handover, noise=noise, workers=workers,
+                         orbit_worker=orbit_worker)
 
 
 def line_shot(twin: InjectionTwin):
@@ -230,7 +238,9 @@ async def main():
     prefix = os.environ.get("DT4ACC_PREFIX", getpass.getuser())
     # the twin's random numbers, made now: a bad DT4ACC_SEED stops the twin here
     random_numbers.generator()
-    twin = assemble(prefix, workers=physics_workers())
+    twin = assemble(prefix)
+    # the ring's orbit, optics and emittance in worker processes (physics_workers)
+    twin.orbit_worker, twin.workers = ring_workers(twin.ring_backend)
     for view in (twin.ring_view, twin.line_view):
         view.orbit_server.start()
     await initialise_pvs(builder, prefix, twin)
@@ -242,6 +252,9 @@ async def main():
             controller=controller, view=view, rcmds=[ReadCommand("survey", "s")] + list(DELAYED)
         )
     builder.LoadDatabase()
+    # set up: no garbage collection pauses of the orbit for these objects
+    # (before the PVs are served: the collection here takes a moment)
+    freeze_startup_objects()
     softioc.iocInit(dispatcher)
     logger.warning(
         "BESSY II injection twin: ring %d elements, transfer line %d elements up to %s, %d ring BPMs;"
@@ -251,7 +264,8 @@ async def main():
     try:
         softioc.interactive_ioc(globals())
     finally:
-        twin.workers.shutdown(wait=True, cancel_futures=True)
+        for pool in (twin.orbit_worker, twin.workers):
+            pool.shutdown(wait=True, cancel_futures=True)
 
 
 def run():

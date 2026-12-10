@@ -18,16 +18,26 @@ logger = get_logger()
 
 @dataclass(frozen=True)
 class ReadGroup:
-    """Delayed reads that share a refresh cadence and setting filter."""
+    """Delayed reads that share a refresh cadence and setting filter.
+
+    ``max_concurrent``: reads of the group that may run at the same time. With
+    more than one, a setting's read starts at once even if the read of the
+    setting before is still running (the backend must calculate them in
+    parallel, e.g. dt4acc-lib's ``orbit_executor``); a result reaches the view
+    only if no read started later was published before it.
+    """
 
     name: str
     reads: Sequence[ReadCommand]
     min_interval: float = 0.0
     affected_by: Optional[Callable[[Command], bool]] = None
+    max_concurrent: int = 1
 
     def __post_init__(self):
         if self.min_interval < 0:
             raise ValueError("read group min_interval must be non-negative")
+        if self.max_concurrent < 1:
+            raise ValueError("read group max_concurrent must be at least 1")
         object.__setattr__(self, "reads", tuple(dict.fromkeys(self.reads)))
 
 
@@ -227,6 +237,21 @@ class Controller(ControllerInterface):
 
     async def _read_group_loop(self, group: ReadGroup) -> None:
         event = self._group_events[group.name]
+        running = set()
+        started = itertools.count()
+        published = [-1]  # the latest read (by start) whose result reached the view
+
+        async def read(number: int) -> None:
+            def current() -> bool:
+                if number < published[0]:
+                    return False
+                published[0] = number
+                return True
+            try:
+                await self._execute_reads(group.reads, current=current)
+            except Exception as exc:
+                logger.error("%s: read group %s failed: %s", self.name, group.name, exc)
+
         while True:
             await event.wait()
             last_started = self._group_last_started.get(group.name)
@@ -235,15 +260,23 @@ class Controller(ControllerInterface):
                 wait = group.min_interval - (time.monotonic() - last_started)
                 if wait > 0:
                     await asyncio.sleep(wait)
-            # Events set during the wait are coalesced into this latest read.
+            # at most max_concurrent reads: wait for one to finish
+            while len(running) >= group.max_concurrent:
+                await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+                running = {task for task in running if not task.done()}
+            # Events set during the waits are coalesced into this latest read.
             event.clear()
             self._group_last_started[group.name] = time.monotonic()
-            try:
-                await self._execute_reads(group.reads)
-            except Exception as exc:
-                logger.error("%s: read group %s failed: %s", self.name, group.name, exc)
+            task = asyncio.create_task(read(next(started)))
+            running.add(task)
+            if group.max_concurrent == 1:
+                await task
+                running.clear()
 
-    async def _execute_reads(self, t_rcmds):
+    async def _execute_reads(self, t_rcmds, current: Optional[Callable[[], bool]] = None):
+        """read ``t_rcmds`` and hand the results to the view; ``current``:
+        called before the view gets them, False: a newer result is there
+        already, this one is dropped"""
         logger.debug("%s: executing delayed reads %s", self.name, t_rcmds)
 
         if self.mexec.get_state() == CalculationStates.error:
@@ -275,6 +308,9 @@ class Controller(ControllerInterface):
             await self._push_invalid()
             return
 
+        if current is not None and not current():
+            logger.debug("%s: dropped reads %s: a newer result was published", self.name, t_rcmds)
+            return
         for rcmd, translated in zip(t_rcmds, read_result.data):
             try:
                 await self.view.dispatch(rcmd, translated)

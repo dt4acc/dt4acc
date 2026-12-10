@@ -42,7 +42,7 @@ from dt4acc.core.bl.turn_by_turn import (
     UNITS,
     RingTurnByTurn,
     TurnByTurnResult,
-    compute_tbt_snapshot,
+    compute_tbt_snapshot, without_lattice,
 )
 from dt4acc.custom_epics.ioc.bpm_pvs import M2MM, TBT_FIELDS, TBT_SURVIVED_FIELD
 from dt4acc.custom_epics.ioc.stop_at import stop_at_record
@@ -105,7 +105,9 @@ class TurnByTurnPVs:
         snapshot = self.tbt.snapshot()
         if self.executor is None:
             return await asyncio.to_thread(self.tbt.compute, snapshot)
-        return await asyncio.get_running_loop().run_in_executor(self.executor, compute_tbt_snapshot, snapshot)
+        return await asyncio.get_running_loop().run_in_executor(
+            self.executor, compute_tbt_snapshot, *without_lattice(snapshot)
+        )
 
     # --- settings
     def _set_offset(self, coordinate: str, value: float):

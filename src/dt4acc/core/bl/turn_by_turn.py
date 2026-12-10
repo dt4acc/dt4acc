@@ -17,8 +17,9 @@ The phase space coordinates are named as dt4acc-lib's
 :class:`~dt4acc_lib.model.output.track.ParticleState`:
 ``x, px, y, py, delta, ct``.
 """
-from typing import List, Optional, Sequence
+import dataclasses
 import threading
+from typing import List, Optional, Sequence
 
 import at
 import numpy as np
@@ -210,17 +211,27 @@ class RingTurnByTurn:
 _worker_tbt: Optional[RingTurnByTurn] = None
 
 
-def compute_tbt_snapshot(snapshot) -> TurnByTurnResult:
-    """:meth:`RingTurnByTurn.compute` of ``snapshot`` in another process (a
-    :class:`~concurrent.futures.ProcessPoolExecutor`'s worker), so that the
+def without_lattice(snapshot) -> tuple:
+    """``snapshot`` (:meth:`RingTurnByTurn.snapshot`) as ``(lattice, the rest)``,
+    the arguments of :func:`compute_tbt_snapshot`: a lattice first is sent as
+    the elements that changed by dt4acc-lib's ``LatticeWorkers``"""
+    backend_snapshot = snapshot["backend_snapshot"]
+    rest = dict(snapshot, backend_snapshot=dataclasses.replace(backend_snapshot, lattice=None))
+    return backend_snapshot.lattice, rest
+
+
+def compute_tbt_snapshot(lattice, snapshot) -> TurnByTurnResult:
+    """:meth:`RingTurnByTurn.compute` of ``snapshot`` with its ``lattice``
+    (:func:`without_lattice`) in another process (a worker of
+    :func:`~dt4acc.core.bl.physics_workers.physics_workers`), so that the
     tracking does not hold up the twin's process.
 
     Everything comes from the snapshot: the worker's backend, made once from
     the first lattice, only calculates.
     """
     global _worker_tbt
+    snapshot = dict(snapshot, backend_snapshot=dataclasses.replace(snapshot["backend_snapshot"], lattice=lattice))
     if _worker_tbt is None:
-        lattice = snapshot["backend_snapshot"].lattice
         backend = SimulatorBackend(acc=PyATAcceleratorSimulator(at_lattice=lattice), name="turn-by-turn worker")
         _worker_tbt = RingTurnByTurn(backend, snapshot["monitors"])
     return _worker_tbt.compute(snapshot)

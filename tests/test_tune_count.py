@@ -212,3 +212,43 @@ def test_concurrent_error_reads_acknowledge_only_once():
     asyncio.run(run_reads())
     assert engine.acknowledgements == 1
     assert engine.state == CalculationStates.acknowledged
+
+
+def test_concurrent_reads_start_at_once_and_only_newer_results_are_published():
+    """max_concurrent=2: the read of a second setting starts while the first
+    is still running; the first finishes later and is dropped"""
+    durations = iter([0.3, 0.05, 0.05])
+    started, payloads = [], []
+
+    class Engine2(Engine):
+        async def trigger_read(self, rcmds):
+            number = len(started)
+            started.append(asyncio.get_running_loop().time())
+            await asyncio.sleep(next(durations))
+            return SimpleNamespace(data=[reading(r, number) for r in rcmds])
+
+    class View2(RecordingView):
+        async def dispatch(self, rcmd, result):
+            payloads.append(result.readings[0].payload)
+
+    controller = Controller(name="test", mexec=Engine2(), view=View2(),
+                            read_groups=[ReadGroup("orbit", [TRACK], max_concurrent=2)])
+
+    async def step():
+        controller.start_obsolete()
+        await asyncio.sleep(0)
+        controller._mark_group_dirty("orbit")
+        await asyncio.sleep(0.02)
+        controller._mark_group_dirty("orbit")
+        await asyncio.sleep(0.5)
+        controller.pending_task.cancel()
+        await asyncio.gather(controller.pending_task, return_exceptions=True)
+
+    asyncio.run(step())
+    assert len(started) == 2 and started[1] - started[0] < 0.1, "the second read waited for the first"
+    assert payloads == [1], "the first, older result must not overwrite the newer one"
+
+
+def test_max_concurrent_must_be_positive():
+    with pytest.raises(ValueError):
+        ReadGroup("orbit", [TRACK], max_concurrent=0)

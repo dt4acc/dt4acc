@@ -3,7 +3,8 @@
 Run with ``DT4ACC_RUN_ORBIT_RATE=1 pytest -q -s tests/bessyii/test_orbit_rate.py``.
 The host-dependent test exercises the translated set, controller queue, PyAT
 orbit read, BPM dispatch, and the turn-by-turn hook used by the running IOC.
-Optics, emittance and turn-by-turn run in worker processes, as in the twin
+The closed orbit runs in a process of its own, optics, emittance and
+turn-by-turn in worker processes, as in the twin
 (:func:`dt4acc.core.bl.physics_workers.physics_workers`), throttled to 0.5 s.
 """
 import asyncio
@@ -16,7 +17,7 @@ import pytest
 from softioc import builder as _softioc_builder  # noqa: F401
 
 from dt4acc.core.bl.controller import Controller, ReadGroup, read_and_dispatch
-from dt4acc.core.bl.physics_workers import physics_workers
+from dt4acc.core.bl.physics_workers import freeze_startup_objects, ring_workers
 from dt4acc.core.bl.translating_command_execution_engine import TranslatingCommandExecutionEngine
 from dt4acc.custom_epics.ioc.turn_by_turn import hook_track_updates
 from dt4acc.custom_epics.ioc.view import View
@@ -35,8 +36,8 @@ from dt4acc_lib.model.utils.command import Command, ReadCommand
 from tests.recording_builder import RecordingBuilder
 
 TRACK = ReadCommand("track", "pos")
-#: 2 s of writes at 10 Hz: turn by turn (0.5 s) refreshes more than once during it
-N_WRITES = 20
+#: 5 s of writes at 10 Hz: slow reads (0.5 s) refresh several times during it
+N_WRITES = 50
 STEERER_SUPPLY = "HS4P1D1R"
 BPM_X = "TEST:BPMZ1D1R:signal:sa:X"
 
@@ -62,8 +63,7 @@ class OrbitTimingView(View):
 )
 def test_10hz_settings_reach_the_bpm_view_within_100ms():
     backend = provide_backend_encapsulating_lattice()
-    workers = physics_workers()
-    backend.optics_executor = workers
+    orbit_worker, workers = ring_workers(backend)
     _, liaison_manager, translation_service, _ = load_managers()
     view = OrbitTimingView()
     mexec = TranslatingCommandExecutionEngine(
@@ -81,7 +81,7 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
         view=view,
         default_delayed_reads=[],
         read_groups=[
-            ReadGroup("orbit", [TRACK]),
+            ReadGroup("orbit", [TRACK], max_concurrent=2),
             ReadGroup("optics", [ReadCommand("twiss", "parameters")], min_interval=0.5),
         ],
     )
@@ -133,6 +133,7 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
 
             tbt.calculation.publish = record_tbt_publish
             view.update_times.clear()
+            freeze_startup_objects()  # as the twin, once set up
             scan_start = time.monotonic()
             write_times = []
             for index in range(N_WRITES):
@@ -200,4 +201,5 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
     try:
         asyncio.run(measure())
     finally:
-        workers.shutdown(wait=True, cancel_futures=True)
+        for pool in (orbit_worker, workers):
+            pool.shutdown(wait=True, cancel_futures=True)

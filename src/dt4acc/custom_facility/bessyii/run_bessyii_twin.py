@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from softioc import builder, softioc
 
 from dt4acc.core.bl.controller import Controller, ReadGroup, read_and_dispatch
-from dt4acc.core.bl.physics_workers import physics_workers
+from dt4acc.core.bl.physics_workers import freeze_startup_objects, ring_workers
 from dt4acc.core.bl.shared_event_loop import get_shared_event_loop
 from dt4acc.core.bl.translating_command_execution_engine import (
     TranslatingCommandExecutionEngine,
@@ -89,10 +89,10 @@ async def main(slow_read_interval: Optional[float] = None):
     """
     lattice = provide_lattice()
     backend = provide_backend(lattice)
-    # optics, emittance and turn by turn in other processes: the closed orbit
-    # of this one does not wait for them (dt4acc.core.bl.physics_workers)
-    workers = physics_workers()
-    backend.optics_executor = workers
+    # the closed orbit in two processes of its own, optics, emittance and
+    # turn by turn in two others: this one only applies settings and serves the PVs
+    # (dt4acc.core.bl.physics_workers)
+    orbit_worker, workers = ring_workers(backend)
     _, lm, ts, _ = load_managers()
 
     command_rewriter = CommandRewriter(liaison_manager=lm, translation_service=ts)
@@ -136,7 +136,8 @@ async def main(slow_read_interval: Optional[float] = None):
         view=view,
         default_delayed_reads=[],
         read_groups=[
-            ReadGroup("orbit", [ReadCommand("track", "pos")]),
+            # two at a time: a setting's orbit starts while the last one is calculated
+            ReadGroup("orbit", [ReadCommand("track", "pos")], max_concurrent=2),
             ReadGroup(
                 "optics",
                 [ReadCommand("twiss", "parameters")],
@@ -183,11 +184,15 @@ async def main(slow_read_interval: Optional[float] = None):
         rcmds=[ReadCommand("survey", "s")] + list(controller.default_delayed_reads),
     )
     builder.LoadDatabase()
+    # set up: no garbage collection pauses of the orbit for these objects
+    # (before the PVs are served: the collection here takes a moment)
+    freeze_startup_objects()
     softioc.iocInit(dispatcher)
     try:
         softioc.interactive_ioc(globals())
     finally:
-        workers.shutdown(wait=True, cancel_futures=True)
+        for pool in (orbit_worker, workers):
+            pool.shutdown(wait=True, cancel_futures=True)
 
 
 async def initialise_pvs(
