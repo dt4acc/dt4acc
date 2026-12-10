@@ -2,9 +2,8 @@ import asyncio
 import argparse
 import getpass
 import logging
-import multiprocessing
 import os
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Executor
 from importlib import resources
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -12,6 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from softioc import builder, softioc
 
 from dt4acc.core.bl.controller import Controller, ReadGroup, read_and_dispatch
+from dt4acc.core.bl.physics_workers import physics_workers
 from dt4acc.core.bl.shared_event_loop import get_shared_event_loop
 from dt4acc.core.bl.translating_command_execution_engine import (
     TranslatingCommandExecutionEngine,
@@ -89,6 +89,10 @@ async def main(slow_read_interval: Optional[float] = None):
     """
     lattice = provide_lattice()
     backend = provide_backend(lattice)
+    # optics, emittance and turn by turn in other processes: the closed orbit
+    # of this one does not wait for them (dt4acc.core.bl.physics_workers)
+    workers = physics_workers()
+    backend.optics_executor = workers
     _, lm, ts, _ = load_managers()
 
     command_rewriter = CommandRewriter(liaison_manager=lm, translation_service=ts)
@@ -159,6 +163,7 @@ async def main(slow_read_interval: Optional[float] = None):
         noise=noise.tbt,
         min_update_interval=slow_read_interval,
         loop=get_shared_event_loop(),
+        executor=workers,
     )
     hook_track_updates(view, tbt)
     initialize_bpm_noise_pvs(noise, builder=builder, on_change={"sa": view.republish_monitors, "tbt": tbt.trigger})
@@ -169,6 +174,7 @@ async def main(slow_read_interval: Optional[float] = None):
         backend,
         min_update_interval=slow_read_interval,
         loop=get_shared_event_loop(),
+        executor=workers,
     )
     # Extra reads at startup
     await read_and_dispatch(
@@ -181,7 +187,7 @@ async def main(slow_read_interval: Optional[float] = None):
     try:
         softioc.interactive_ioc(globals())
     finally:
-        tbt.close()
+        workers.shutdown(wait=True, cancel_futures=True)
 
 
 async def initialise_pvs(
@@ -247,19 +253,15 @@ def initialise_turn_by_turn_pvs(
     noise: Optional[GaussianAdditiveNoise] = None,
     min_update_interval: float = 0.5,
     loop=None,
-    executor=None,
+    executor: Optional[Executor] = None,
 ) -> TurnByTurnPVs:
     """Turn by turn PVs of the ring alone (``TBT:...``, ``<bpm>:signal:tbt:X`` / ``Y``),
-    :mod:`dt4acc.core.bl.turn_by_turn`
+    :mod:`dt4acc.core.bl.turn_by_turn`; tracked in ``executor``'s process
+    (:func:`~dt4acc.core.bl.physics_workers.physics_workers`), else in a thread
 
     Not part of :func:`initialise_pvs`: the injection twin uses those and
     serves the BPMs' turn by turn data of its own hand over.
     """
-    if executor is None:
-        executor = ProcessPoolExecutor(
-            max_workers=1,
-            mp_context=multiprocessing.get_context("spawn"),
-        )
     return TurnByTurnPVs(
         RingTurnByTurn(backend, bpms),
         builder=builder,
@@ -276,12 +278,13 @@ def initialise_pinhole_pvs(
     backend: SimulatorBackend,
     min_update_interval: float = 0.5,
     loop=None,
+    executor: Optional[Executor] = None,
 ) -> RingEmittancePVs:
     """The pinhole cameras (``PINH...``: the yellow pages' family
     ``pinhole_cameras``), views of their elements handed to ``view``, and the
     stored beam's emittance (``beam:emittance:x`` / ``y``), calculated from
-    ``backend``'s lattice after each slow optics refresh; also served by the
-    injection twin"""
+    ``backend``'s lattice after each slow optics refresh (in ``executor``'s
+    process if given); also served by the injection twin"""
     yellow_pages = load_managers()[0]
     emittance = RingEmittancePVs(
         backend.snapshot,
@@ -289,6 +292,7 @@ def initialise_pinhole_pvs(
         builder=builder,
         min_update_interval=min_update_interval,
         loop=loop or get_shared_event_loop(),
+        executor=executor,
     )
     cameras = pinholes(yellow_pages.get(PINHOLE_FAMILY))
     view.add_element_views(initialize_pinhole_pvs(cameras, emittance.emittance, builder=builder))

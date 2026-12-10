@@ -31,9 +31,10 @@ import asyncio
 import getpass
 import logging
 import os
+from concurrent.futures import Executor
 from dataclasses import dataclass, field
 from importlib import resources
-from typing import List
+from typing import List, Optional
 
 import at
 from softioc import builder, softioc
@@ -42,6 +43,7 @@ from dt4acc.config.data.querries import configure_data_file
 from dt4acc.core.bl.controller import Controller, ReadGroup, read_and_dispatch
 from dt4acc.core.bl import random_numbers
 from dt4acc.core.bl.noise import BpmNoise
+from dt4acc.core.bl.physics_workers import physics_workers
 from dt4acc.core.bl.translating_command_execution_engine import TranslatingCommandExecutionEngine
 from dt4acc.custom_epics.ioc.controller import dispatcher
 from dt4acc.custom_epics.ioc.noise_pvs import initialize_bpm_noise_pvs
@@ -108,11 +110,14 @@ class InjectionTwin:
     handover: InjectionHandover
     #: on the BPMs' readings, ring and line (noise:bpm:...), off at start
     noise: BpmNoise = field(default_factory=BpmNoise)
+    #: processes for the ring's optics and emittance (physics_workers); None: in this process
+    workers: Optional[Executor] = None
 
 
-def assemble(prefix: str, *, orbit_servers: bool = True) -> InjectionTwin:
+def assemble(prefix: str, *, orbit_servers: bool = True, workers: Optional[Executor] = None) -> InjectionTwin:
     """Models, controllers and views; ``orbit_servers``: the PVA servers of the
-    BPM structures (``ORBITCC``), left out in tests"""
+    BPM structures (``ORBITCC``), left out in tests; ``workers``: processes
+    for the ring's optics and emittance (None: in this process)"""
 
     def orbit_server(p, **kwargs):
         return OrbitTwinServer(f"{p}:ORBITCC:rdBpm", f"{p}:ORBITCC:rdModel", **kwargs) if orbit_servers else None
@@ -120,6 +125,7 @@ def assemble(prefix: str, *, orbit_servers: bool = True) -> InjectionTwin:
     noise = BpmNoise()
     # storage ring
     ring_backend = provide_backend_encapsulating_lattice()
+    ring_backend.optics_executor = workers
     _, ring_lm, ring_ts, _ = load_managers()
     ring_bpms = [e.FamName for e in ring_backend.acc.acc if isinstance(e, at.Monitor) and e.FamName.startswith("BPMZ")]
     ring_view = View(orbit_server=orbit_server(prefix), bpms=ring_bpms, bpm_noise=noise.sa)
@@ -163,7 +169,7 @@ def assemble(prefix: str, *, orbit_servers: bool = True) -> InjectionTwin:
                                  line_blocked=line_view.beam_stopped)
     return InjectionTwin(ring_backend=ring_backend, ring=ring, ring_view=ring_view, line=line,
                          line_backend=line_backend, line_monitors=line_monitors, tl=tl, line_view=line_view,
-                         handover=handover, noise=noise)
+                         handover=handover, noise=noise, workers=workers)
 
 
 def line_shot(twin: InjectionTwin):
@@ -196,7 +202,7 @@ async def initialise_pvs(builder, prefix: str, twin: InjectionTwin) -> Injection
     # machine names: ring, hand over, transfer line devices
     builder.SetDeviceName(prefix)
     twin.ring_view.update_process_variables(await ring_pvs(builder=builder, controller=twin.ring, bpms=twin.handover.monitors))
-    initialise_pinhole_pvs(builder, twin.ring_view, twin.ring_backend)
+    initialise_pinhole_pvs(builder, twin.ring_view, twin.ring_backend, executor=twin.workers)
     injection = InjectionPVs(twin.handover, builder=builder, before_shot=line_shot(twin), noise=twin.noise.tbt)
     # one set for ring and line; turn by turn: acts at the next shot
     def republish_sa():
@@ -224,7 +230,7 @@ async def main():
     prefix = os.environ.get("DT4ACC_PREFIX", getpass.getuser())
     # the twin's random numbers, made now: a bad DT4ACC_SEED stops the twin here
     random_numbers.generator()
-    twin = assemble(prefix)
+    twin = assemble(prefix, workers=physics_workers())
     for view in (twin.ring_view, twin.line_view):
         view.orbit_server.start()
     await initialise_pvs(builder, prefix, twin)
@@ -242,7 +248,10 @@ async def main():
         " caput %s:INJ:trigger 1 to inject",
         len(twin.ring_backend.acc.acc), len(twin.line), SEPTUM, len(twin.handover.monitors), prefix,
     )
-    softioc.interactive_ioc(globals())
+    try:
+        softioc.interactive_ioc(globals())
+    finally:
+        twin.workers.shutdown(wait=True, cancel_futures=True)
 
 
 def run():

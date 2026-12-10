@@ -7,7 +7,11 @@ import numpy as np
 import pytest
 
 from dt4acc.custom_facility.bessyii.provide_lattice import provide_backend_encapsulating_lattice
-from dt4acc.core.bl.turn_by_turn import MAX_TURNS, LatestTurnByTurn, RingTurnByTurn, parse_stop_at, ring_monitors
+from dt4acc.core.bl.emittance import ring_emittance
+from dt4acc.core.bl.physics_workers import physics_workers
+from dt4acc.core.bl.turn_by_turn import (
+    MAX_TURNS, LatestTurnByTurn, RingTurnByTurn, compute_tbt_snapshot, parse_stop_at, ring_monitors,
+)
 from dt4acc.custom_facility.bessyii.run_bessyii_twin import BPM_PREFIX
 from dt4acc.custom_epics.ioc.turn_by_turn import hook_track_updates
 
@@ -114,6 +118,24 @@ def test_tbt_snapshot_tracks_a_new_steerer_orbit():
     after = tbt.compute(snapshot=tbt.snapshot())
     np.testing.assert_array_equal(unchanged.x, before.x)
     assert abs(after.start[0] - before.start[0]) > 1e-4
+
+
+def test_worker_processes_give_the_same_results():
+    """turn by turn and emittance in a worker process (as the twin runs them)
+    are those of this process, also after a setting"""
+    backend = provide_backend_encapsulating_lattice()
+    tbt = ring_tbt(backend, offset=[1e-4, 0, 0, 0, 0, 0], n_turns=8)
+    tbt.set_stop_at(tbt.monitors[3])
+    with physics_workers(1) as workers:
+        for kick in (0.0, 1e-4):
+            asyncio.run(backend.set("KIK3D1R", "x_kick", kick))
+            snapshot = tbt.snapshot()
+            remote = workers.submit(compute_tbt_snapshot, snapshot).result()
+            local = tbt.compute(snapshot)
+            np.testing.assert_allclose(remote.x, local.x, equal_nan=True)
+            np.testing.assert_array_equal(remote.survived, local.survived)
+            lattice = backend.snapshot().lattice
+            assert workers.submit(ring_emittance, lattice).result() == pytest.approx(ring_emittance(lattice))
 
 
 def test_tbt_recomputes_after_orbit_updates_not_only_twiss():

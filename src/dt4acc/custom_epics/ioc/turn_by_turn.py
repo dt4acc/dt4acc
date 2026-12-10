@@ -92,21 +92,20 @@ class TurnByTurnPVs:
             )
         self.rec["count"] = builder.longIn("TBT:count", initial_value=0)
         self.calculation = ThrottledCalculation(
-            compute=self._compute_in_process if executor is not None else self.tbt.compute,
+            compute=self._compute,
             publish=self._publish_result,
             min_interval=min_update_interval,
             loop=self.loop,
             on_error=self._calculation_failed,
         )
 
-    async def _compute_in_process(self):
-        snapshot = await asyncio.to_thread(self.tbt.snapshot)
-        return await self.loop.run_in_executor(
-            self.executor,
-            compute_tbt_snapshot,
-            snapshot,
-            snapshot["monitors"],
-        )
+    async def _compute(self):
+        """track a snapshot taken now: in :attr:`executor`'s process if given,
+        else in a thread of this one"""
+        snapshot = self.tbt.snapshot()
+        if self.executor is None:
+            return await asyncio.to_thread(self.tbt.compute, snapshot)
+        return await asyncio.get_running_loop().run_in_executor(self.executor, compute_tbt_snapshot, snapshot)
 
     # --- settings
     def _set_offset(self, coordinate: str, value: float):
@@ -137,11 +136,6 @@ class TurnByTurnPVs:
     def _publish_result(self, result):
         if result is not None:
             self.publish(result)
-
-    def close(self):
-        """Stop an optional dedicated worker pool during IOC shutdown."""
-        if self.executor is not None:
-            self.executor.shutdown(wait=True, cancel_futures=True)
 
     def _add_noise_if_active(self, values: np.ndarray) -> np.ndarray:
         """``values`` [m] as the BPMs measure them"""

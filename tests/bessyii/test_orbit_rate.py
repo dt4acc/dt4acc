@@ -3,7 +3,8 @@
 Run with ``DT4ACC_RUN_ORBIT_RATE=1 pytest -q -s tests/bessyii/test_orbit_rate.py``.
 The host-dependent test exercises the translated set, controller queue, PyAT
 orbit read, BPM dispatch, and the turn-by-turn hook used by the running IOC.
-Turn-by-turn work is coalesced until the settings are quiet.
+Optics, emittance and turn-by-turn run in worker processes, as in the twin
+(:func:`dt4acc.core.bl.physics_workers.physics_workers`), throttled to 0.5 s.
 """
 import asyncio
 import math
@@ -15,6 +16,7 @@ import pytest
 from softioc import builder as _softioc_builder  # noqa: F401
 
 from dt4acc.core.bl.controller import Controller, ReadGroup, read_and_dispatch
+from dt4acc.core.bl.physics_workers import physics_workers
 from dt4acc.core.bl.translating_command_execution_engine import TranslatingCommandExecutionEngine
 from dt4acc.custom_epics.ioc.turn_by_turn import hook_track_updates
 from dt4acc.custom_epics.ioc.view import View
@@ -33,6 +35,8 @@ from dt4acc_lib.model.utils.command import Command, ReadCommand
 from tests.recording_builder import RecordingBuilder
 
 TRACK = ReadCommand("track", "pos")
+#: 2 s of writes at 10 Hz: turn by turn (0.5 s) refreshes more than once during it
+N_WRITES = 20
 STEERER_SUPPLY = "HS4P1D1R"
 BPM_X = "TEST:BPMZ1D1R:signal:sa:X"
 
@@ -58,6 +62,8 @@ class OrbitTimingView(View):
 )
 def test_10hz_settings_reach_the_bpm_view_within_100ms():
     backend = provide_backend_encapsulating_lattice()
+    workers = physics_workers()
+    backend.optics_executor = workers
     _, liaison_manager, translation_service, _ = load_managers()
     view = OrbitTimingView()
     mexec = TranslatingCommandExecutionEngine(
@@ -88,9 +94,9 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
             await initialise_pvs(builder=builder, controller=controller, bpms=bpms)
         )
         # Set up emittance PVs so the orbit view follows the normal IOC path.
-        initialise_pinhole_pvs(builder, view, backend)
+        initialise_pinhole_pvs(builder, view, backend, executor=workers)
         tbt = initialise_turn_by_turn_pvs(
-            builder, backend, bpms, min_update_interval=0.5
+            builder, backend, bpms, min_update_interval=0.5, executor=workers
         )
         hook_track_updates(view, tbt)
         view.updated = asyncio.Event()
@@ -129,7 +135,7 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
             view.update_times.clear()
             scan_start = time.monotonic()
             write_times = []
-            for index in range(10):
+            for index in range(N_WRITES):
                 target_time = scan_start + index * 0.1
                 await asyncio.sleep(max(0.0, target_time - time.monotonic()))
                 await controller.update(
@@ -140,7 +146,7 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
             scan_end = time.monotonic()
             # Let the final queued orbit reach the BPM view.
             deadline = asyncio.get_running_loop().time() + 1.0
-            while len(view.update_times) < 10 or len(tbt_publish_times) < 2:
+            while len(view.update_times) < N_WRITES or len(tbt_publish_times) < 2:
                 remaining = deadline - asyncio.get_running_loop().time()
                 assert remaining > 0, (
                     f"only {len(view.update_times)} orbit updates reached the BPM view; "
@@ -161,13 +167,16 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
                         f"orbit_times={[round(t - scan_start, 3) for t in view.update_times]}"
                     ) from None
             assert math.isfinite(builder.records[BPM_X].get())
-            assert view.process_variables[ReadCommand("beam", "orbit_count")].get() >= 10
+            assert view.process_variables[ReadCommand("beam", "orbit_count")].get() >= N_WRITES
             assert tbt_publish_times[1] <= scan_end, "turn-by-turn did not refresh during the 10 Hz scan"
-            measured_rate = 9 / (view.update_times[9] - view.update_times[0])
-            assert len(view.update_times) >= 10, (
-                f"only {len(view.update_times)} orbit updates for 10 writes at 10 Hz"
+            assert len(view.update_times) == N_WRITES, (
+                f"{len(view.update_times)} orbit updates for {N_WRITES} writes at 10 Hz"
             )
-            assert measured_rate >= 10.0, f"orbit update rate: {measured_rate:.2f} Hz"
+            # one orbit per write, each within 100 ms of its write
+            latencies = [done - written for done, written in zip(view.update_times, write_times)]
+            assert all(0 <= t <= 0.1 for t in latencies), (
+                f"orbit latencies per write: {[round(t, 3) for t in latencies]}"
+            )
 
             # A single setting also has to reach the BPM within 100 ms.
             before = len(view.update_times)
@@ -187,6 +196,8 @@ def test_10hz_settings_reach_the_bpm_view_within_100ms():
             while tbt._running:
                 assert asyncio.get_running_loop().time() < tbt_deadline, "turn-by-turn task did not finish"
                 await asyncio.sleep(0.01)
-            tbt.close()
 
-    asyncio.run(measure())
+    try:
+        asyncio.run(measure())
+    finally:
+        workers.shutdown(wait=True, cancel_futures=True)

@@ -13,8 +13,10 @@ the ring's view hands it the orbit and optics there after each new
 calculation (:meth:`View.add_element_views`). Without a closed orbit: NaN and
 a dark image.
 """
+import asyncio
 import logging
-from typing import Callable, Dict, List, Mapping, Sequence
+from concurrent.futures import Executor
+from typing import Callable, Dict, List, Mapping, Optional, Sequence
 
 import numpy as np
 from softioc import builder as softioc_builder
@@ -65,26 +67,39 @@ class RingEmittancePVs:
         builder=softioc_builder,
         min_update_interval: float = 0.5,
         loop=None,
+        executor: Optional[Executor] = None,
     ):
+        """``snapshot``: the ring backend's ``snapshot`` (or a function giving a
+        lattice); ``executor``: calculate in its process (e.g. a
+        :class:`~concurrent.futures.ProcessPoolExecutor`), else in a thread"""
         self.snapshot = snapshot
         self.emittance = emittance
+        self.executor = executor
         self.loop = loop or get_shared_event_loop()
         self.rec = {
             plane: builder.aIn(f"beam:emittance:{plane}", initial_value=0.0, PREC=12, EGU="m rad")
             for plane in PLANES
         }
         self.calculation = ThrottledCalculation(
-            compute=self._calculate,
+            compute=self._compute,
             publish=self._publish,
             min_interval=min_update_interval,
             loop=self.loop,
             on_error=self._calculation_failed,
         )
 
-    def _calculate(self):
+    def _lattice(self):
         snapshot = self.snapshot()
-        lattice = snapshot.lattice if hasattr(snapshot, "lattice") else snapshot
-        return ring_emittance(lattice)
+        return snapshot.lattice if hasattr(snapshot, "lattice") else snapshot
+
+    def _calculate(self):
+        return ring_emittance(self._lattice())
+
+    async def _compute(self):
+        lattice = self._lattice()
+        if self.executor is None:
+            return await asyncio.to_thread(ring_emittance, lattice)
+        return await asyncio.get_running_loop().run_in_executor(self.executor, ring_emittance, lattice)
 
     @staticmethod
     def _calculation_failed(exc):

@@ -37,37 +37,23 @@ class Controller(ControllerInterface):
         name: str,
         mexec: CommandExecutionEngine,
         view: ViewInterface,
-        default_delayed_reads: Sequence[ReadCommand],
-        fast_delayed_reads: Optional[Sequence[ReadCommand]] = None,
-        slow_delayed_reads: Sequence[ReadCommand] = (),
-        slow_read_interval: float = 1.0,
-        slow_read_filter: Optional[Callable[[Command], bool]] = None,
+        default_delayed_reads: Sequence[ReadCommand] = (),
         read_groups: Optional[Sequence[ReadGroup]] = None,
     ):
-        split_reads = fast_delayed_reads is not None or bool(slow_delayed_reads)
-        if read_groups is not None and (default_delayed_reads or split_reads):
-            raise ValueError("pass either read_groups or delayed-read constructor arguments")
-        if split_reads and default_delayed_reads:
-            raise ValueError(
-                "pass default_delayed_reads only when the controller does not split reads"
-            )
-        if split_reads and slow_delayed_reads and slow_read_interval <= 0:
-            raise ValueError("slow_read_interval must be positive")
+        """After each setting the delayed reads run, as read groups
+        (:class:`ReadGroup`): each with its own worker, at most once per its
+        ``min_interval``, always reading the latest state.
+
+        ``default_delayed_reads``: one group of these reads after every
+        setting, as soon as possible; or ``read_groups``, not both.
+        """
+        if read_groups is not None and default_delayed_reads:
+            raise ValueError("pass either read_groups or default_delayed_reads")
         self.name = name
         self.mexec = mexec
         self.view = view
         if read_groups is not None:
             self.read_groups = tuple(read_groups)
-        elif split_reads:
-            self.read_groups = (
-                ReadGroup("fast", tuple(fast_delayed_reads or ())),
-                ReadGroup(
-                    "slow",
-                    tuple(slow_delayed_reads),
-                    slow_read_interval,
-                    slow_read_filter,
-                ),
-            )
         else:
             self.read_groups = (ReadGroup("default", tuple(default_delayed_reads)),)
         names = [group.name for group in self.read_groups]
@@ -79,6 +65,7 @@ class Controller(ControllerInterface):
         self._group_events = None
         self._group_tasks = []
         self._group_last_started = {}
+        self._command_read_tasks = set()
         self._loop = None
         self._error_state_lock = asyncio.Lock()
         self.pending_task = None
@@ -167,7 +154,10 @@ class Controller(ControllerInterface):
             if group.affected_by is None or group.affected_by(cmd):
                 self._mark_group_dirty(group.name)
         if delayed_reads:
-            asyncio.create_task(self._execute_reads(tuple(dict.fromkeys(delayed_reads))))
+            # reads of this command only, not waited for: the setting returns at once
+            task = asyncio.create_task(self._execute_reads(tuple(dict.fromkeys(delayed_reads))))
+            self._command_read_tasks.add(task)
+            task.add_done_callback(self._command_read_tasks.discard)
 
     async def trigger_read(
         self, reads: Sequence[ReadCommand]
@@ -198,16 +188,19 @@ class Controller(ControllerInterface):
             logger.warning("%s: read groups are not running; update for %s dropped", self.name, name)
             return
         event = self._group_events[name]
-        if self._loop is None:
-            self._loop = asyncio.get_running_loop()
         try:
             current_loop = asyncio.get_running_loop()
         except RuntimeError:
             current_loop = None
-        if current_loop is self._loop:
+        loop = self._loop or current_loop
+        if loop is None:
+            logger.warning("%s: no event loop for the read groups yet; update for %s dropped", self.name, name)
+            return
+        if current_loop is loop:
             event.set()
         else:
-            self._loop.call_soon_threadsafe(event.set)
+            # settings may come from another loop (e.g. softioc's dispatcher)
+            loop.call_soon_threadsafe(event.set)
 
     def mark_group_refreshed(self, name: str) -> None:
         """Record an initial read performed outside the delayed-read workers."""
@@ -237,10 +230,8 @@ class Controller(ControllerInterface):
         while True:
             await event.wait()
             last_started = self._group_last_started.get(group.name)
-            if group.min_interval:
-                if last_started is None:
-                    last_started = time.monotonic()
-                    self._group_last_started[group.name] = last_started
+            if group.min_interval and last_started is not None:
+                # throttle: at most one read per min_interval, never wait for quiet
                 wait = group.min_interval - (time.monotonic() - last_started)
                 if wait > 0:
                     await asyncio.sleep(wait)
@@ -307,21 +298,6 @@ class Controller(ControllerInterface):
                     logger.error(
                         "%s: backend error acknowledgement failed: %s", self.name, exc
                     )
-
-
-async def consume(
-    queue: asyncio.Queue, delay: float, max_items: Optional[int] = None
-) -> Sequence[ReadCommand]:
-    """Drain the queue, waiting up to `delay` seconds for the first item."""
-    rcmds = []
-    while max_items is None or len(rcmds) < max_items:
-        try:
-            rcmd = await asyncio.wait_for(queue.get(), timeout=delay)
-        except asyncio.TimeoutError:
-            break
-        rcmds.append(rcmd)
-        queue.task_done()
-    return rcmds
 
 
 async def read_and_dispatch(
