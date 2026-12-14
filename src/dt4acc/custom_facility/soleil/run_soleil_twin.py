@@ -43,7 +43,11 @@ from pathlib import Path
 
 
 
-from dt4acc.custom_facility.soleil.utils.command_line_interface import display_setup_from_args, parse_args
+from dt4acc.custom_facility.soleil.utils.command_line_interface import (
+    apply_tango_host,
+    display_setup_from_args,
+    parse_args,
+)
 from dt4acc.core.bl import handle_lattice
 from dt4acc.custom_facility.model import at_integrated_strength
 from dt4acc.custom_tango.ioc import mexec_config, mexec_server_for_physics_engine
@@ -84,7 +88,7 @@ def main():
 
     print("Starting SOLEIL Digital Twin (all servers)")
     display_setup_from_args(args)
-    os.environ["TANGO_HOST"] = args.tango_host
+    apply_tango_host(args)
     os.environ["DT4ACC_LATTICE_FILE"] = str(args.lattice)
     os.environ["DT4ACC_LOAD_MANAGERS"] = (
         "dt4acc.custom_facility.soleil.liasion_translator_setup:load_managers"
