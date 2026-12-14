@@ -277,7 +277,7 @@ values. numpy's BLAS runs one thread in it (`OPENBLAS_NUM_THREADS`,
 otherwise commits about 240 MB per process for one thread per core, which
 Windows counts against RAM + page file. With one server per cell the full
 SOLEIL II V3636 twin (1844 devices, 22 servers) is ready in 32-36 s on
-Linux (0.65 GB) and in about 140 s on a Windows workstation (2.9 GB
+Linux (0.65 GB) and in about 120 s on a Windows workstation (2.9 GB
 committed), all servers started at once.
 
 ---
