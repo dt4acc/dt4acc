@@ -69,7 +69,7 @@ def test_a_device_registered_in_another_server_is_reported(monkeypatch):
     registered = {"AN01-AR/EM-SX/SX.1": "DT4ACCTwin/AN01", "AN01-AR/EM-SX/SX.2": "AN01-AR/EM-SX"}
     db = SimpleNamespace(get_device_info=lambda name: SimpleNamespace(ds_full_name=registered[name]))
     monkeypatch.setattr(tango_device_setup, "Database", lambda: db)
-    monkeypatch.setattr(tango_device_setup, "build_device_plan", lambda: plan)
+    monkeypatch.setattr(tango_device_setup, "build_device_plan", lambda bpm_positions=True: plan)
 
     report = tango_device_setup.check_devices()
 
@@ -108,3 +108,12 @@ def test_soleil_ii_servers_per_cell(monkeypatch):
     cells = {d.name.split("/")[0].split("-")[0] for d in plan.devices} - {"simulator"}
     assert len(per_server) == len(cells) + 2
     assert all(d.server_str == "/".join(server_for(d.name)) for d in plan.devices)
+
+
+def test_check_does_not_load_the_lattice_for_the_bpm_positions(monkeypatch):
+    seen = []
+    monkeypatch.setattr(tango_device_setup, "build_device_plan",
+                        lambda bpm_positions=True: seen.append(bpm_positions) or tango_device_setup.DevicePlan())
+    monkeypatch.setattr(tango_device_setup, "Database", lambda: None)
+    tango_device_setup.check_devices()
+    assert seen == [False]

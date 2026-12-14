@@ -104,10 +104,14 @@ def _bpm_orbit_index_and_s_pos(bpm: dict, positions: dict[str, tuple[int, float]
     return orbit_index, s_pos
 
 
-def build_device_plan() -> DevicePlan:
+def build_device_plan(bpm_positions: bool = True) -> DevicePlan:
     """
     Build the expected device inventory from the same source data used by
     registration.
+
+    bpm_positions=False leaves the BPMs' orbit_index and s_pos out (-1, the
+    catalogue's s_pos): they need the lattice, and check_devices() does not
+    compare properties.
     """
     plan = DevicePlan()
 
@@ -215,11 +219,12 @@ def build_device_plan() -> DevicePlan:
         )
 
     # BPMs
-    bpm_positions: dict = {}
-    try:
-        bpm_positions = _bpm_lattice_positions()
-    except Exception as e:
-        logger.warning("BPM plan: could not build orbit index map: %s", e)
+    positions: dict = {}
+    if bpm_positions:
+        try:
+            positions = _bpm_lattice_positions()
+        except Exception as e:
+            logger.warning("BPM plan: could not build orbit index map: %s", e)
 
     for bpm in get_bpms():
         bpm_name = bpm.get("name")
@@ -227,7 +232,7 @@ def build_device_plan() -> DevicePlan:
         if not bpm_name:
             continue
 
-        orbit_index, bpm_spos = _bpm_orbit_index_and_s_pos(bpm, bpm_positions)
+        orbit_index, bpm_spos = _bpm_orbit_index_and_s_pos(bpm, positions)
         try:
             server_name, instance_name = server_for(bpm_name)
 
@@ -263,7 +268,7 @@ def check_devices() -> DeviceCheckReport:
     db = Database()
     report = DeviceCheckReport()
     t0 = time.perf_counter()
-    plan = build_device_plan()
+    plan = build_device_plan(bpm_positions=False)
     t_plan = time.perf_counter()
 
     for expected in plan.devices:
