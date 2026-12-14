@@ -34,3 +34,26 @@ def test_launcher_releases_the_client_after_asking_the_database_and_before_forki
     released = first_call(r"^\s+_release_tango_client\(\)\s*$")
     forked = first_call(r"_start_tango_server_process\(server_name")
     assert asked < released < forked
+
+
+def test_servers_get_one_blas_thread_unless_set(monkeypatch):
+    monkeypatch.delenv("OPENBLAS_NUM_THREADS", raising=False)
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    monkeypatch.delenv("MKL_NUM_THREADS", raising=False)
+    server_manager._limit_server_blas_threads()
+    import os
+    assert os.environ["OPENBLAS_NUM_THREADS"] == "1"
+    assert os.environ["MKL_NUM_THREADS"] == "1"
+    assert os.environ["OMP_NUM_THREADS"] == "4"
+
+
+def test_blas_threads_are_limited_after_the_service_and_before_the_servers():
+    lines = inspect.getsource(server_manager).splitlines()
+
+    def first_call(pattern):
+        return next(i for i, line in enumerate(lines) if re.search(pattern, line))
+
+    service = first_call(r"svc_proc\.start\(\)")
+    limited = first_call(r"^\s+_limit_server_blas_threads\(\)\s*$")
+    forked = first_call(r"_start_tango_server_process\(server_name")
+    assert service < limited < forked

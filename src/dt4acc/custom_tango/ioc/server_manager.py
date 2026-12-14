@@ -285,6 +285,26 @@ def _release_tango_client() -> None:
     tango.ApiUtil.cleanup()
 
 
+#: the BLAS thread pools of numpy, limited to one thread in the device servers
+SERVER_BLAS_THREAD_ENVS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+
+
+def _limit_server_blas_threads() -> None:
+    """One BLAS thread in the device-server processes started from now on.
+
+    On import, numpy's BLAS commits buffers for one thread per core: about
+    240 MB of committed memory per process on a 16-core workstation. Windows
+    counts committed memory against RAM + page file even if it is never
+    touched, so 145 spawned servers needed some 39 GB and the twin could not
+    start. The servers do no linear algebra (the MexecService, started
+    before, keeps its threads): one thread brings a server down to about
+    45 MB. A value already set in the environment is kept. Forked servers
+    (Linux) share the launcher's numpy and are not affected.
+    """
+    for name in SERVER_BLAS_THREAD_ENVS:
+        os.environ.setdefault(name, "1")
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -320,6 +340,7 @@ def main():
     # single_server_args = register_all_devices()
     single_server_args = ensure_devices(register_missing=False)
     _release_tango_client()
+    _limit_server_blas_threads()
     simulator_server_args =[args for args in single_server_args if args[0] == "simulator"]
     device_server_args = list(single_server_args.copy())
     for arg in simulator_server_args:
