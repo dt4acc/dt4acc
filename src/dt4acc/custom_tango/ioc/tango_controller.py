@@ -31,7 +31,7 @@ from dt4acc_lib.model.output.result import ReadTogether
 from dt4acc_lib.model.utils.command import ReadCommand, Command
 from dt4acc.core.bl.shared_event_loop import get_shared_event_loop
 from dt4acc.core.utils.logger import get_logger
-from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _connect_to_mexec_service
+from dt4acc.custom_tango.ioc.mexec_client import _connect_to_mexec_service
 
 logger = get_logger()
 

@@ -17,8 +17,9 @@ src/dt4acc/custom_facility/soleil/run_soleil_twin.py  ← SOLEIL launch script (
             │     Runs TranslatingCommandExecutionEngine (mexec).
             │     Exposes SyncMexecProxy via TCP socket (port 50200).
             │
-            ├── TangoServerProcess × N  (one per domain/family)
-            │     Each connects to MexecService.
+            ├── TangoServerProcess × N  (one per cell, e.g. AN01/twin)
+            │     Each connects to MexecService and asks it what it needs
+            │     from the lattice (no pyAT in a server process).
             │     Runs tango.server.run([MultipoleDevice, ...])
             │
             └── calculation-heartbeat-thread
@@ -124,9 +125,6 @@ cleaned up.
 ```bash
 # Activate your virtualenv
 source venv_acc/bin/activate
-
-# The full SOLEIL II lattice: start the device servers one by one
-export DT4ACC_TANGO_START_BATCH_SIZE=1
 
 # Lattice and catalogue are mandatory (or DT4ACC_LATTICE_FILE / DT4ACC_ACCELERATOR_SETUP_FILE)
 dt4acc_soleil --lattice "$LATTICE" --accelerator-setup-file "$CATALOGUE"
@@ -265,9 +263,22 @@ they come with AT's new insertion device interface (#81, #86).
 | `DT4ACC_LATTICE_FILE` | none (mandatory without `--mode` or `--lattice`) | AT lattice file path |
 | `DT4ACC_ACCELERATOR_SETUP_FILE` | none (mandatory unless `--accelerator-setup-file`, also with `--mode`) | dt4acc device catalogue |
 | `DT4ACC_TANGO_HOST` | `localhost:10000` | Overrides `--tango-host` |
-| `DT4ACC_TANGO_START_BATCH_SIZE` | `0` (all at once) | Servers started together; `1` for the full SOLEIL II lattice |
 | `DT4ACC_VIEW` | `design` | Command view (`design` or `device`) |
 | `DT4ACC_OPERATION_MODES` | `~/Documents/dt4acc_config_data/operation_modes.yaml` | Operation modes file (`--modes`) |
+| `DT4ACC_TANGO_SERVER_GROUPING` | `cell` | Devices per server process: `cell` (an arc and its straight section, `AN01/twin`), `domain` (`AN01-AR/twin`) or `family` (`AN01-AR/EM-COR`, the former grouping). Changing it needs a new Tango database (`--force-kill-db`) |
+| `DT4ACC_TANGO_START_BATCH_SIZE` | `0` | Servers started together (`0`: all at once) |
+
+### Startup footprint
+
+A device-server process imports neither pyAT nor the lattice: it asks the
+MexecService for the device → lattice properties table and for converted
+values. numpy's BLAS runs one thread in it (`OPENBLAS_NUM_THREADS`,
+`OMP_NUM_THREADS`, `MKL_NUM_THREADS` set to 1 unless already set): numpy
+otherwise commits about 240 MB per process for one thread per core, which
+Windows counts against RAM + page file. With one server per cell the full
+SOLEIL II V3636 twin (1844 devices, 22 servers) is ready in 32-36 s on
+Linux (0.65 GB) and in about 140 s on a Windows workstation (2.9 GB
+committed), all servers started at once.
 
 ---
 

@@ -53,8 +53,6 @@ in one place, the command execution engine.
 import logging
 import os
 
-import at
-
 logger = logging.getLogger("dt4acc")
 
 #: sign of a horizontal kick angle relative to PolynomB[0]: AT's integrators
@@ -115,6 +113,10 @@ def element_factor(element, lattice_property: str) -> float:
     """
     if not is_strength_property(lattice_property):
         return 1.0
+    # imported here: the Tango device modules import this one for enabled()
+    # only, and must not load pyAT in every device-server process
+    import at
+
     if lattice_property == "main_strength" and isinstance(element, at.Dipole):
         # the bending field (dt4acc_lib's MainStrengthForDipole), no coefficient
         return 1.0
@@ -137,6 +139,8 @@ def corrector_kick_property(element, dipole_property: str):
     """``x_kick`` / ``y_kick`` for the dipole term ``B1`` / ``A1`` of a steerer
     hosted by an ``at.Corrector`` (it has only a KickAngle), else None: the
     steerer keeps its dipole term"""
+    import at
+
     if isinstance(element, at.Corrector):
         return _CORRECTOR_KICK_PROPERTIES.get(dipole_property)
     return None

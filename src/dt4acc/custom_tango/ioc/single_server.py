@@ -24,14 +24,17 @@ from collections import defaultdict
 from typing import Sequence
 
 from dt4acc_lib.interfaces.backend.calculation_states import CalculationStates
-from dt4acc_lib.model.utils.tango_resource_locator import TangoResourceLocator
+from dt4acc.custom_tango.ioc.devices.server_grouping import server_for
 
 from dt4acc.config.data.querries import get_controlled_elements, get_unique_magnet_power_converters, get_elements_per_power_converter
 from dt4acc.config.data.querries import get_rf_cavity_uuids
 from dt4acc.core.bl.controller import Controller
 from dt4acc.custom_tango.views.view import TangoView
-from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import (
+# mexec_client, not mexec_server_for_physics_engine: a device-server process
+# must not import pyAT nor read the lattice (it asks the MexecService)
+from dt4acc.custom_tango.ioc.mexec_client import (
     _connect_to_mexec_service,
+    fetch_device_properties,
     lattice_properties_for_device,
     translated_design_view,
 )
@@ -176,35 +179,9 @@ def peek_from_lattice(element_id: str, prop: str) -> float:
     if not _device_view or _sync_proxy is None:
         return 0.0
     try:
-        raw = _sync_proxy.sync_peek(element_id, prop)
+        return float(_sync_proxy.sync_peek_device_value(element_id, prop))
     except Exception:
         return 0.0
-    return _lattice_to_device_value(element_id, prop, raw)
-
-
-def _lattice_to_device_value(element_id: str, prop: str, value: float) -> float:
-    """A device writing Command(element_id, prop) is translated by the
-    liaison into all slices / components of its magnet with their shares,
-    the element itself getting value / share. Its readback is the element's
-    lattice value translated forward with the same conversion, so that it
-    reads back what was written. Without such a conversion (design view,
-    plain elements) the lattice value is the device value."""
-    from dt4acc_lib.model.utils.identifiers import (
-        ConversionID,
-        DevicePropertyID,
-        LatticeElementPropertyID,
-    )
-    from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _get_load_managers
-
-    try:
-        _, _, ts = _get_load_managers()()
-        conversion = ts.get(ConversionID(
-            lattice_property_id=LatticeElementPropertyID(element_name=element_id, property=prop),
-            device_property_id=DevicePropertyID(device_name=element_id, property=prop),
-        ))
-    except Exception:
-        return value
-    return float(conversion.forward(value))
 
 
 def _properties_for_uuid(uuid: str, uuid_to_prop: dict = None) -> list:
@@ -372,12 +349,8 @@ def read_device_value(device_id: str, prop: str):
     can not be read or translated (e.g. design view)."""
     if _sync_proxy is None:
         return None
-    from dt4acc.custom_tango.ioc.device_values import device_value
-    from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _get_load_managers
-
     try:
-        _, lm, ts = _get_load_managers()()
-        return device_value(lm, ts, _sync_proxy.sync_peek, device_id, prop)
+        return _sync_proxy.sync_read_device_value(device_id, prop)
     except Exception as exc:
         logger.warning("read_device_value(%s, %s) failed: %s", device_id, prop, exc)
         return None
@@ -434,6 +407,9 @@ def _inject_controller(prefix: str) -> None:
     sync_proxy, sync_reset, sync_reinit = _connect_to_mexec_service()
     global _sync_proxy
     _sync_proxy = sync_proxy
+    # the device -> lattice properties table, from the service: building it
+    # here would read the lattice in every server process
+    fetch_device_properties(sync_proxy)
     mexec = AsyncMexecAdapter(sync_proxy)
 
     controller = TangoController(
@@ -508,10 +484,10 @@ def main_loop(server_name: str, instance_name: str, event=None):
                     )
 
                 try:
-                    trl = TangoResourceLocator.from_trl(magnet_name)
+                    served_here = server_for(magnet_name) == (server_name, instance_name)
                 except AssertionError:
                     continue
-                if trl.domain == server_name and trl.family == instance_name:
+                if served_here:
                     _add_cache_element(
                         uuid=magnet_name if by_name and mtype != "RFCavity" else uuid,
                         props=props,
