@@ -21,10 +21,10 @@ SA_FIELDS = (("x", "signal:sa:X"), ("y", "signal:sa:Y"))
 #: plane, PV field: turn by turn
 TBT_FIELDS = (("x", "signal:tbt:X"), ("y", "signal:tbt:Y"))
 TBT_SURVIVED_FIELD = "signal:tbt:survived"
-#: m -> mm: the model's positions [m] to the BPM PVs' [mm]
-#: Todo: revisit how the BPM and turn by turn data are converted (e.g. when
-#:       doing it for SOLEIL): with the translation service's objects, as
-#:       the supplies and magnets, instead of a fixed factor here
+#: m -> mm: the model's positions [m] to the BPM PVs' [mm]. Revisit how
+#: the BPM and turn by turn data are converted (e.g. when doing it for
+#: SOLEIL): with the translation service's objects, as the supplies and
+#: magnets, instead of a fixed factor here.
 M2MM = 1e3
 
 

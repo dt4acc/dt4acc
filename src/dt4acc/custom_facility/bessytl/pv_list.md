@@ -34,7 +34,7 @@ Manager's tables). These are the PVs to set the line with. A bend's current
 sets its field error (PolynomB[0]): the design angle at the operating current
 (B1PT 232.75 A, B2PT 1.486 A), the beam bent more or less at another current.
 
-#### Quadrupoles (11)
+### Quadrupoles (11)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -45,7 +45,7 @@ sets its field error (PolynomB[0]): the design angle at the operating current
 Q1PT Q2PT Q3PT Q4PT Q5PT Q7PT Q8PT Q9PT Q10PT Q11PT Q12PT
 ```
 
-#### Horizontal steerers (7)
+### Horizontal steerers (7)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -56,7 +56,7 @@ Q1PT Q2PT Q3PT Q4PT Q5PT Q7PT Q8PT Q9PT Q10PT Q11PT Q12PT
 H1PT H2PT H3PT H4PT H5PT H6PT H7PT
 ```
 
-#### Vertical steerers (8)
+### Vertical steerers (8)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -67,7 +67,7 @@ H1PT H2PT H3PT H4PT H5PT H6PT H7PT
 V1PT V2PT V3PT V4PT V5PT V6PT V7PT V8PT
 ```
 
-#### Bends (2)
+### Bends (2)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -84,7 +84,7 @@ Every magnet of the device database, with the supply that drives it. In the twin
 they are for debugging: a write sets that magnet directly (not its supply); its
 readback follows the supply.
 
-#### Quadrupoles (11)
+### Quadrupoles (11)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -98,7 +98,7 @@ readback follows the supply.
 Q1MT (Q1PT) Q2MT (Q2PT) Q3MT (Q3PT) Q4MT (Q4PT) Q5MT (Q5PT) Q7MT (Q7PT) Q8MT (Q8PT) Q9MT (Q9PT) Q10MT (Q10PT) Q11MT (Q11PT) Q12MT (Q12PT)
 ```
 
-#### Horizontal steerers (7)
+### Horizontal steerers (7)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -112,7 +112,7 @@ Q1MT (Q1PT) Q2MT (Q2PT) Q3MT (Q3PT) Q4MT (Q4PT) Q5MT (Q5PT) Q7MT (Q7PT) Q8MT (Q8
 H1MT (H1PT) H2MT (H2PT) H3MT (H3PT) H4MT (H4PT) H5MT (H5PT) H6MT (H6PT) H7MT (H7PT)
 ```
 
-#### Vertical steerers (8)
+### Vertical steerers (8)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -126,7 +126,7 @@ H1MT (H1PT) H2MT (H2PT) H3MT (H3PT) H4MT (H4PT) H5MT (H5PT) H6MT (H6PT) H7MT (H7
 V1MT (V1PT) V2MT (V2PT) V3MT (V3PT) V4MT (V4PT) V5MT (V5PT) V6MT (V6PT) V7MT (V7PT) V8MT (V8PT)
 ```
 
-#### Bends (3)
+### Bends (3)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -148,7 +148,7 @@ the beam entering the line. BPMs and striplines are named as the BPM system
 spot, from its centre (the trajectory) and its size (the emittance and beta at the
 screen).
 
-#### FOMs (screens) (9)
+### FOMs (screens) (9)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -166,7 +166,7 @@ screen).
 FOMZ1T FOMZ2T FOMZ3T FOMZ4T FOMZ5T FOMZ6T FOMZ7T FOMZ8T FOMZ2D1R
 ```
 
-#### Beam position monitors (5)
+### Beam position monitors (5)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -177,7 +177,7 @@ FOMZ1T FOMZ2T FOMZ3T FOMZ4T FOMZ5T FOMZ6T FOMZ7T FOMZ8T FOMZ2D1R
 BPMZ1T BPMZ2T BPMZ3T BPMZ4T BPMZ5T
 ```
 
-#### Striplines (beam position monitors of another geometry) (3)
+### Striplines (beam position monitors of another geometry) (3)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -192,14 +192,14 @@ SLZ1T SLZ2T SLZ3T
 
 Computed by the twin from the lattice.
 
-#### BPMs (structures)
+### BPMs (structures)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
 | `TL:ORBITCC:rdBpm` | BPMZ* and striplines SLZ* positions, in lattice order (nm), structure (BPM, X, Y, ...) |  | PVA | no |
 | `TL:ORBITCC:rdModel` | model optics at the BPMs, structure (SPos, beta, ...) |  | PVA | no |
 
-#### Trajectory (every lattice element and the exit of the line)
+### Trajectory (every lattice element and the exit of the line)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -210,7 +210,7 @@ Computed by the twin from the lattice.
 | `TL:beam:orbit:uids` | element ids |  | CA + PVA | no |
 | `TL:beam:orbit:x0` | not updated |  | CA + PVA | no |
 
-#### Optics (every lattice element and the exit of the line)
+### Optics (every lattice element and the exit of the line)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -225,14 +225,14 @@ Computed by the twin from the lattice.
 | `TL:beam:twiss:names` | element names |  | CA + PVA | no |
 | `TL:beam:twiss:uids` | element ids |  | CA + PVA | no |
 
-#### Beam
+### Beam
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
 | `TL:beam:emittance:x` | horizontal emittance of the beam (m rad), for the screens' images; placeholder | acts | CA + PVA | no |
 | `TL:beam:emittance:y` | vertical emittance of the beam (m rad), for the screens' images; placeholder | acts | CA + PVA | no |
 
-#### Artificial screen (#76)
+### Artificial screen (#76)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -247,7 +247,7 @@ Computed by the twin from the lattice.
 | `TL:screen:image:height` | rows |  | CA + PVA | no |
 | `TL:screen:image:pixel` | pixel size (mm) |  | CA + PVA | no |
 
-#### Survey
+### Survey
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -255,7 +255,7 @@ Computed by the twin from the lattice.
 | `TL:survey:names` | element names |  | CA + PVA | no |
 | `TL:survey:uids` | element ids |  | CA + PVA | no |
 
-#### Noise on the BPMs' readings (#82): without `TL:`, `<P>:noise:bpm:sa:*`
+### Noise on the BPMs' readings (#82): without `TL:`, `<P>:noise:bpm:sa:*`
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|

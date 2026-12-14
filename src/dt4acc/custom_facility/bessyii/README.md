@@ -126,6 +126,7 @@ What else to read:
 | `TUNEZR:flq:rdH` / `rdV` | tunes, with integer part |
 | `TUNEZR:rdH` / `rdV` | tune frequency (the unit says kHz, the value is in MHz: 1.059) |
 | `ORBITCC:rdBpm` | all BPMs as one structure, `pvget` only |
+| `TUNEZR:count` | goes up once per computation: after a `caput`, wait until it moves, then read the orbit and tunes |
 
 Magnets (`<magnet>:Cm:set`, `x:set`, `y:set`) exist only in the twin, for debugging.
 All PVs, and which exist on the machine: [pv_list.md](pv_list.md).
@@ -541,4 +542,4 @@ noise is switched on (section 3, `noise:bpm:*`).
 * PVs: [ring](pv_list.md), [transfer line](../bessytl/pv_list.md), [injection](../bessyii_injection/pv_list.md)
 * how it is built, and the physics: [injection twin](../bessyii_injection/README.md), [transfer line](../bessytl/README.md)
 * ring lattice and its source: [input data](resources/storage_ring/input/README.md)
-* V2.0 status: [docs/notes/v2_status.md](../../../../docs/notes/v2_status.md)
+* V2.0 status: [docs/notes/v2_status.md](https://github.com/dt4acc/dt4acc/blob/dev/main/docs/notes/v2_status.md)

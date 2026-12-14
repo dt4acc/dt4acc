@@ -116,6 +116,7 @@ Twin only, as the MLS and BESSY II ring twins:
 | `<P>:<magnet>:Cm:set`, `Cm:rdbk`, `im:I`, `x:set`, `y:set` | one magnet: strength (K, or kick for a corrector), its readback (follows its supply), offsets [m]. Magnets are named `<family>-S<sector>-<NN>` (`Q1-S1-01`, `HCM-S3-01`) |
 | `<P>:beam:orbit:*`, `<P>:beam:twiss:*`, `<P>:survey:*` | closed orbit, optics, positions at every element |
 | `<P>:TUNEZR:flq:rdH`, `rdV` | tunes (fractional part) |
+| `<P>:TUNEZR:count` | goes up once per computation: after a write, wait until it moves, then read the orbit and tunes |
 | `<P>:<bpm>:signal:tbt:X` / `Y`, `<P>:TBT:*` | turn by turn data at the BPMs |
 | `<P>:noise:bpm:sa:*`, `<P>:noise:bpm:tbt:*` | noise on the BPMs' readings (off by default) |
 | `<P>:simulator_ring:reset`, `reinit` | the simulation's state |

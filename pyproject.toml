@@ -37,12 +37,16 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/dt4acc/dt4acc"
-Documentation = "https://github.com/dt4acc/dt4acc"
+Documentation = "https://dt4acc.github.io/dt4acc/"
 Repository = "https://github.com/dt4acc/dt4acc.git"
 
 [project.optional-dependencies]
 docs = [
-  "Sphinx",
+  # Sphinx 9.0 crashes (IndexError in _format_signatures) when
+  # sphinx-autodoc-typehints supplies a signature for a member that has none
+  # (the tango @attribute objects in custom_tango/ioc/devices/); pin until
+  # that is fixed upstream.
+  "Sphinx<9",
   "sphinx-rtd-theme",
   "sphinxcontrib-napoleon",
   "furo",

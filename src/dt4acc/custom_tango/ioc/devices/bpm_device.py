@@ -9,16 +9,18 @@ and caches its own x/y by index. No polling of the backend — one event
 subscription per BPM, values updated on every heartbeat calculation.
 
 Attributes (read-only, polled every 1s from local cache):
-    x   — horizontal closed-orbit position at this BPM [m]
-    y   — vertical closed-orbit position at this BPM [m]
+
+- ``x`` — horizontal closed-orbit position at this BPM [m]
+- ``y`` — vertical closed-orbit position at this BPM [m]
 
 As the Libera Brilliance Plus electronics' Tango devices at SOLEIL (the
 names SOLEIL's MML reads), in mm:
-    XPosSA, ZPosSA — slow acquisition: the closed orbit
-    XPosDD, ZPosDD — turn by turn (custom_tango/ioc/turn_by_turn): the
-                     ring simulator's latest result at this BPM
-    DDBufferSize   — turns; the twin tracks one beam for all BPMs, so a
-                     write sets it for all of them (ring simulator's tbt_n_turns)
+
+- ``XPosSA``, ``ZPosSA`` — slow acquisition: the closed orbit
+- ``XPosDD``, ``ZPosDD`` — turn by turn (custom_tango/ioc/turn_by_turn):
+  the ring simulator's latest result at this BPM
+- ``DDBufferSize`` — turns; the twin tracks one beam for all BPMs, so a
+  write sets it for all of them (ring simulator's tbt_n_turns)
 """
 import numpy as np
 from tango import AttrWriteType, AttrDataFormat, DevState, DevDouble, EventType
