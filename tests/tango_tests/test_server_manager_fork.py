@@ -57,3 +57,16 @@ def test_blas_threads_are_limited_after_the_service_and_before_the_servers():
     limited = first_call(r"^\s+_limit_server_blas_threads\(\)\s*$")
     forked = first_call(r"_start_tango_server_process\(server_name")
     assert service < limited < forked
+
+
+def test_launcher_takes_the_device_properties_from_the_service_before_the_check():
+    """The device plan of the check would otherwise load the lattice again."""
+    lines = inspect.getsource(server_manager).splitlines()
+
+    def first_call(pattern):
+        return next(i for i, line in enumerate(lines) if re.search(pattern, line))
+
+    reachable = first_call(r"sync_proxy, _, _ = _connect_to_mexec_service\(\)")
+    fetched = first_call(r"^\s+fetch_device_properties\(sync_proxy\)\s*$")
+    asked = first_call(r"=\s*ensure_devices\(")
+    assert reachable < fetched < asked

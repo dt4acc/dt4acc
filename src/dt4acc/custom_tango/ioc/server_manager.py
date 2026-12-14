@@ -42,6 +42,7 @@ import select
 from tango import DeviceProxy, DevFailed
 
 from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _run_mexec_service, _connect_to_mexec_service
+from dt4acc.custom_tango.ioc.mexec_client import fetch_device_properties
 from dt4acc.custom_tango.ioc.devices.tango_device_setup import register_all_devices, ensure_devices
 from dt4acc.custom_tango.ioc.devices.virtual_devices import RING_SIM_DEV
 from dt4acc.custom_tango.ioc.devices.server_grouping import server_for
@@ -459,7 +460,7 @@ def _run(processes: list, stop_evt: threading.Event, signals: _ShutdownSignals) 
             logger.error("MexecService died during startup!")
             return 1
         try:
-            _connect_to_mexec_service()
+            sync_proxy, _, _ = _connect_to_mexec_service()
             logger.warning("MexecService reachable after %.0fs", attempt * 2.0)
             break
         except Exception:
@@ -468,8 +469,11 @@ def _run(processes: list, stop_evt: threading.Event, signals: _ShutdownSignals) 
         logger.error("MexecService never became reachable.")
         return 1
 
-    # 2. Register Tango devices in DB
-    # single_server_args = register_all_devices()
+    # 2. Check the Tango devices in the DB. The device plan takes the lattice
+    # property of each device (hence the steerers' classes) from the service,
+    # which has loaded the lattice: this process does not load it again.
+    fetch_device_properties(sync_proxy)
+    del sync_proxy  # no connection to the service left to the forked servers
     single_server_args = ensure_devices(register_missing=False)
     _release_tango_client()
     _limit_server_blas_threads()
