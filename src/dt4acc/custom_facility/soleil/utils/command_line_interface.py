@@ -1,15 +1,22 @@
 import argparse
 import os
+import sys
 from pathlib import Path
 from typing import Optional, Tuple
 
 from dt4acc.core.bl.operation_modes import MODES_FILE_ENV, OperationMode, load_operation_modes
 
 # ---------------------------------------------------------------------------
-# SOLEIL defaults
+# SOLEIL inputs: no default lattice, no default catalogue. The lattice and the
+# device catalogue must be a consistent pair (e.g. the soleil-ii-lattice conda
+# package's lattices["<STEM>.m"] and
+# configurations["dt4acc/<STEM>_dt4acc_tango_pc-family.json"]), so both are
+# given explicitly: the lattice by --mode, --lattice or $DT4ACC_LATTICE_FILE,
+# the catalogue by --accelerator-setup-file or $DT4ACC_ACCELERATOR_SETUP_FILE.
 # ---------------------------------------------------------------------------
+LATTICE_ENV = "DT4ACC_LATTICE_FILE"
+ACCELERATOR_SETUP_ENV = "DT4ACC_ACCELERATOR_SETUP_FILE"
 CONFIG_DATA_DIR = Path.home() / "Documents" / "dt4acc_config_data"
-DEFAULT_LATTICE_FILE = CONFIG_DATA_DIR / "SOLEIL_II_V3635_STAB_SYM1_SB3_MULT7_4SX60_V001_Nomenclature.m"
 #: the operation modes (#81): read only with --mode or --list-modes
 DEFAULT_MODES_FILE = CONFIG_DATA_DIR / "operation_modes.yaml"
 
@@ -29,8 +36,15 @@ def build_args_parser():
         "--lattice",
         type=Path,
         default=None,
-        help="Path to the SOLEIL AT lattice .m file "
-             f"(default: $DT4ACC_LATTICE_FILE, else {DEFAULT_LATTICE_FILE}); not with --mode",
+        help="Path to the SOLEIL AT lattice (.m or .json). Mandatory without --mode,"
+             f" unless {LATTICE_ENV} is set; not with --mode",
+    )
+    parser.add_argument(
+        "--accelerator-setup-file",
+        type=Path,
+        default=None,
+        help="Path to the dt4acc device catalogue (accelerator_setup JSON) matching the lattice,"
+             f" with or without --mode. Mandatory, unless {ACCELERATOR_SETUP_ENV} is set",
     )
     parser.add_argument(
         "--mode",
@@ -75,9 +89,9 @@ def build_args_parser():
 
 
 def parse_args(argv=None):
-    """the arguments; ``args.lattice`` is the lattice to load and ``args.operation_mode``
-    its mode (None: a lattice file alone), see :func:`resolve_lattice`.
-    ``--list-modes`` prints the modes and exits"""
+    """the arguments; ``args.lattice`` is the lattice to load, ``args.operation_mode``
+    its mode (None: a lattice file alone) and ``args.accelerator_setup_file`` the
+    catalogue, see :func:`resolve_inputs`. ``--list-modes`` prints the modes and exits"""
     parser = build_args_parser()
     args = parser.parse_args(argv)
     if args.list_modes:
@@ -86,18 +100,26 @@ def parse_args(argv=None):
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
         parser.exit()
+    resolve_inputs(parser, args)
+    return args
+
+
+def resolve_inputs(parser, args) -> None:
+    """``args.lattice``, ``args.operation_mode`` (:func:`resolve_lattice`) and
+    ``args.accelerator_setup_file`` (:func:`resolve_accelerator_setup`); a missing
+    or inconsistent input is a ``parser.error``"""
     try:
         args.lattice, args.operation_mode = resolve_lattice(args)
+        args.accelerator_setup_file = resolve_accelerator_setup(args)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    return args
 
 
 def resolve_lattice(args) -> Tuple[Path, Optional[OperationMode]]:
     """the lattice to load and the operation mode it belongs to (None: a lattice file alone)
 
-    With ``--mode`` the mode's lattice, else ``--lattice``, ``$DT4ACC_LATTICE_FILE``
-    or the default file, as before modes existed.
+    With ``--mode`` the mode's lattice, else ``--lattice`` or ``$DT4ACC_LATTICE_FILE``;
+    no default.
     """
     if args.mode is not None:
         if args.lattice is not None:
@@ -106,7 +128,50 @@ def resolve_lattice(args) -> Tuple[Path, Optional[OperationMode]]:
         return mode.lattice, mode
     if args.lattice is not None:
         return args.lattice, None
-    return Path(os.environ.get("DT4ACC_LATTICE_FILE", DEFAULT_LATTICE_FILE)), None
+    if os.environ.get(LATTICE_ENV):
+        return Path(os.environ[LATTICE_ENV]), None
+    raise ValueError(f"no lattice: give --mode, --lattice or set {LATTICE_ENV}")
+
+
+def resolve_accelerator_setup(args) -> Path:
+    """the device catalogue: ``--accelerator-setup-file`` or ``$DT4ACC_ACCELERATOR_SETUP_FILE``;
+    no default, and an operation mode does not give it"""
+    if args.accelerator_setup_file is not None:
+        return args.accelerator_setup_file
+    if os.environ.get(ACCELERATOR_SETUP_ENV):
+        return Path(os.environ[ACCELERATOR_SETUP_ENV])
+    raise ValueError(
+        f"no device catalogue: give --accelerator-setup-file or set {ACCELERATOR_SETUP_ENV}"
+        " (the dt4acc accelerator_setup JSON matching the lattice)"
+    )
+
+
+def check_input_files(args):
+    """Exit with a clear message when the lattice or the catalogue file is missing."""
+    missing = [(label, path) for label, path in (
+        ("Lattice file", args.lattice),
+        ("Accelerator setup file", args.accelerator_setup_file),
+    ) if not Path(path).is_file()]
+    for label, path in missing:
+        print(f"ERROR: {label} not found: {path}", file=sys.stderr)
+    if missing:
+        sys.exit(1)
+
+
+def apply_input_files(args):
+    """Point this process and its spawned children at the given inputs.
+
+    The paths also go through the environment: the Tango server processes are
+    started with multiprocessing's spawn mode and re-import
+    dt4acc.config.data.querries, which reads DT4ACC_ACCELERATOR_SETUP_FILE.
+    The lattice is exported as a full path: the ring simulator device shows it
+    to remote clients.
+    """
+    from dt4acc.config.data.querries import configure_data_file
+
+    os.environ[LATTICE_ENV] = str(Path(args.lattice).resolve())
+    os.environ[ACCELERATOR_SETUP_ENV] = str(Path(args.accelerator_setup_file).resolve())
+    configure_data_file(args.accelerator_setup_file)
 
 
 def standard_setup_from_environment():
@@ -122,7 +187,8 @@ def display_setup_from_args(args):
     if mode is not None:
         print(f"  Operation mode   : {mode.name} ({args.modes})")
     print(f"  Lattice          : {args.lattice}")
-    print(f"  TANGO            : {args.tango_host}")
+    print(f"  Accelerator setup: {args.accelerator_setup_file}")
+    print(f"  TANGO           : {args.tango_host}")
     print(f"  Recalc period    : {args.heartbeat_period}s (no lattice changes)")
     print(f"  MexecPort        : {args.port}")
     print(f"  View             : {args.view}")

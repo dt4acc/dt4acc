@@ -53,8 +53,11 @@ Commands: `Recalculate`, `Reset`
 
 - Python 3.10+
 - pyAT, PyTango, `dt4acc_lib` installed in virtualenv
-- SOLEIL II lattice `.m` file
-- SOLEIL II `accelerator_setup.json` (generated from the YAML by `yml2json_soleil.py`)
+- SOLEIL II lattice `.m` file and the matching dt4acc device catalogue (JSON).
+  Both are shipped by the `soleil-ii-lattice` conda package (channel `soleil-dev`):
+  `lattices["<STEM>.m"]` and `configurations["dt4acc/<STEM>_dt4acc_tango_pc-family.json"]`.
+  The catalogue is generated upstream by `pyaml-soleil generate-dt4acc`
+  (`yml2json_soleil.py` is deprecated and will be removed).
 - A running Tango database (see below)
 
 ---
@@ -76,15 +79,23 @@ tango_admin --ping-database
 
 ---
 
-## Step 2 — Prepare the JSON database
+## Step 2 — Get the lattice and the device catalogue
 
-If you have updated the YAML lattice file, regenerate the JSON:
+There is no default path: both files are passed explicitly (`--lattice`,
+`--accelerator-setup-file`, or `DT4ACC_LATTICE_FILE`, `DT4ACC_ACCELERATOR_SETUP_FILE`).
 
 ```bash
-cd src/dt4acc/custom_facility/soleil
-python yml2json_soleil.py
-# Output: accelerator_setup.json
-# Move it to ~/Documents/dt4acc_config_data/
+conda install -c https://condaforge.synchrotron-soleil.fr/get/soleil-dev "soleil-ii-lattice>=1.1.0dev11"
+STEM=SOLEIL_II_V3636_sym1_SB3_mult9_v001_GMAO_Nomenclature
+LATTICE=$(python -c "from soleil_ii_lattice import lattices; print(lattices['$STEM.m'])")
+CATALOGUE=$(python -c "from soleil_ii_lattice import configurations; print(configurations['dt4acc/${STEM}_dt4acc_tango_pc-family.json'])")
+```
+
+Then register the devices (once per Tango database, and again after a device class change):
+
+```bash
+python -m dt4acc.custom_facility.soleil.register_devices --register-devices \
+    --lattice "$LATTICE" --accelerator-setup-file "$CATALOGUE"
 ```
 
 ---
@@ -114,30 +125,27 @@ cleaned up.
 # Activate your virtualenv
 source venv_acc/bin/activate
 
-# Default — uses the standard lattice path:
-# ~/Documents/dt4acc_config_data/SOLEIL_II_V3635_...m
-python -m dt4acc.custom_facility.soleil.run_soleil_twin
+# The full SOLEIL II lattice: start the device servers one by one
+export DT4ACC_TANGO_START_BATCH_SIZE=1
 
-# Custom lattice file
-python -m dt4acc.custom_facility.soleil.run_soleil_twin \
-    --lattice /path/to/SOLEIL_II_lattice.m
+# Lattice and catalogue are mandatory (or DT4ACC_LATTICE_FILE / DT4ACC_ACCELERATOR_SETUP_FILE)
+dt4acc_soleil --lattice "$LATTICE" --accelerator-setup-file "$CATALOGUE"
+# same as: python -m dt4acc.custom_facility.soleil.run_soleil_twin ...
 
 # Custom TANGO host
-python -m dt4acc.custom_facility.soleil.run_soleil_twin \
+dt4acc_soleil --lattice "$LATTICE" --accelerator-setup-file "$CATALOGUE" \
     --tango-host tango-db.soleil.fr:10000
 
-# Slower heartbeat (recalculate every 5s instead of 1s)
-python -m dt4acc.custom_facility.soleil.run_soleil_twin --heartbeat-period 5
-
-# Disable heartbeat entirely (manual Recalculate only)
-python -m dt4acc.custom_facility.soleil.run_soleil_twin --heartbeat-period 0
+# Slower heartbeat (recalculate every 5s instead of 1s), or 0 to disable it
+dt4acc_soleil --lattice "$LATTICE" --accelerator-setup-file "$CATALOGUE" --heartbeat-period 5
 ```
 
 On startup the server prints:
 
 ```
 SOLEIL twin server starting
-  Lattice          : /home/.../SOLEIL_II_V3635_...m
+  Lattice          : /.../SOLEIL_II_V3636_sym1_SB3_mult9_v001_GMAO_Nomenclature.m
+  Accelerator setup: /.../SOLEIL_II_V3636_..._dt4acc_tango_pc-family.json
   TANGO            : localhost:10000
   Recalc period    : 1.0s (no lattice changes)
   MexecPort        : 50200
@@ -232,12 +240,15 @@ Quote a mode name that YAML would read as something else (`"on"`, `"off"`,
 
 ```bash
 dt4acc_soleil --list-modes                    # the modes, the default marked
-dt4acc_soleil --mode errors_seed_1            # start with that mode's lattice
-dt4acc_soleil --modes /path/modes.yaml --mode nominal
+dt4acc_soleil --mode errors_seed_1 --accelerator-setup-file "$CATALOGUE"   # that mode's lattice
+dt4acc_soleil --modes /path/modes.yaml --mode nominal --accelerator-setup-file "$CATALOGUE"
 ```
 
 `--mode` and `--lattice` do not go together. Without `--mode` the twin starts
-from `--lattice` as before. The ring simulator device shows what it runs:
+from `--lattice` (or `DT4ACC_LATTICE_FILE`): there is no default lattice.
+A mode gives the lattice only: the device catalogue matching it is always
+given, with `--accelerator-setup-file` or `DT4ACC_ACCELERATOR_SETUP_FILE`.
+The ring simulator device shows what it runs:
 `operation_mode` (empty when started from a lattice file alone) and
 `lattice_file`.
 
@@ -251,8 +262,10 @@ they come with AT's new insertion device interface (#81, #86).
 | Variable | Default | Description |
 |---|---|---|
 | `TANGO_HOST` | `localhost:10000` | Tango database host:port |
-| `DT4ACC_LATTICE_FILE` | `~/Documents/dt4acc_config_data/SOLEIL_II_...m` | AT lattice file path |
+| `DT4ACC_LATTICE_FILE` | none (mandatory without `--mode` or `--lattice`) | AT lattice file path |
+| `DT4ACC_ACCELERATOR_SETUP_FILE` | none (mandatory unless `--accelerator-setup-file`, also with `--mode`) | dt4acc device catalogue |
 | `DT4ACC_TANGO_HOST` | `localhost:10000` | Overrides `--tango-host` |
+| `DT4ACC_TANGO_START_BATCH_SIZE` | `0` (all at once) | Servers started together; `1` for the full SOLEIL II lattice |
 | `DT4ACC_VIEW` | `design` | Command view (`design` or `device`) |
 | `DT4ACC_OPERATION_MODES` | `~/Documents/dt4acc_config_data/operation_modes.yaml` | Operation modes file (`--modes`) |
 
@@ -269,7 +282,8 @@ src/dt4acc/
 │   └── soleil/
 │       ├── run_soleil_twin.py            ← SOLEIL launch script
 │       ├── cleanup_tango_db.py           ← wipe Tango DB before restart
-│       ├── yml2json_soleil.py            ← YAML → JSON converter
+│       ├── register_devices.py           ← Tango DB registration
+│       ├── yml2json_soleil.py            ← DEPRECATED YAML → JSON converter
 │       ├── liasion_translator_setup.py   ← SOLEIL liaison + translator
 │       └── soleil_yellow_pages.py        ← SOLEIL element name registry
 └── custom_tango/
@@ -289,7 +303,8 @@ src/dt4acc/
 src/dt4acc/custom_facility/soleil/
     ├── run_soleil_twin.py        ← SOLEIL launch script
     ├── cleanup_tango_db.py       ← wipe Tango DB before restart
-    └── yml2json_soleil.py        ← YAML → JSON converter
+    ├── register_devices.py       ← Tango DB registration
+    └── yml2json_soleil.py        ← DEPRECATED (use pyaml-soleil generate-dt4acc)
 ```
 
 ---

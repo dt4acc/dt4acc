@@ -1,9 +1,30 @@
-"""SOLEIL twin: --mode / --modes / --list-modes (#81)"""
+"""SOLEIL twin: --mode / --modes / --list-modes (#81) and the mandatory inputs
+
+The lattice comes from --mode, --lattice or $DT4ACC_LATTICE_FILE (no default);
+the device catalogue from --accelerator-setup-file or
+$DT4ACC_ACCELERATOR_SETUP_FILE, with or without a mode (no default).
+"""
+import os
 from pathlib import Path
 
 import pytest
 
+from dt4acc.config.data import querries
 from dt4acc.custom_facility.soleil.utils import command_line_interface as cli
+
+ENV_VARS = ("DT4ACC_LATTICE_FILE", "DT4ACC_ACCELERATOR_SETUP_FILE")
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for name in ENV_VARS:
+        # setenv first: monkeypatch then restores the variable (or its
+        # absence) even when apply_input_files() sets it behind its back
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+    previous = querries.get_data_file()
+    yield monkeypatch
+    querries.configure_data_file(previous)
 
 
 @pytest.fixture
@@ -13,48 +34,116 @@ def modes_file(tmp_path) -> Path:
     return path
 
 
+@pytest.fixture
+def inputs(tmp_path):
+    lattice = tmp_path / "lattice.m"
+    catalogue = tmp_path / "catalogue.json"
+    lattice.write_text("% lattice\n")
+    catalogue.write_text("[]\n")
+    return lattice, catalogue
+
+
+CATALOGUE = ["--accelerator-setup-file", "catalogue.json"]
+
+
 def test_a_mode_loads_its_lattice(modes_file):
-    args = cli.parse_args(["--modes", str(modes_file), "--mode", "studies"])
+    args = cli.parse_args(["--modes", str(modes_file), "--mode", "studies", *CATALOGUE])
     assert args.lattice == modes_file.parent / "studies.m"
     assert args.operation_mode.name == "studies"
+    assert args.accelerator_setup_file == Path("catalogue.json")
 
 
-def test_without_a_mode_the_lattice_is_found_as_before(monkeypatch, tmp_path):
-    monkeypatch.delenv("DT4ACC_LATTICE_FILE", raising=False)
-    args = cli.parse_args([])
-    assert args.lattice == cli.DEFAULT_LATTICE_FILE
+def test_a_mode_needs_the_catalogue(modes_file, capsys, clean_env):
+    with pytest.raises(SystemExit):
+        cli.parse_args(["--modes", str(modes_file), "--mode", "studies"])
+    assert "--accelerator-setup-file" in capsys.readouterr().err
+
+    clean_env.setenv("DT4ACC_ACCELERATOR_SETUP_FILE", "env.json")
+    args = cli.parse_args(["--modes", str(modes_file), "--mode", "studies"])
+    assert args.accelerator_setup_file == Path("env.json")
+
+
+def test_without_a_mode_the_lattice_is_mandatory(clean_env, tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        cli.parse_args(CATALOGUE)
+    assert "no lattice" in capsys.readouterr().err
+
+    clean_env.setenv("DT4ACC_LATTICE_FILE", str(tmp_path / "env.m"))
+    args = cli.parse_args(CATALOGUE)
+    assert args.lattice == tmp_path / "env.m"
     assert args.operation_mode is None
+    assert cli.parse_args(["--lattice", "given.m", *CATALOGUE]).lattice == Path("given.m")
 
-    monkeypatch.setenv("DT4ACC_LATTICE_FILE", str(tmp_path / "env.m"))
-    assert cli.parse_args([]).lattice == tmp_path / "env.m"
-    assert cli.parse_args(["--lattice", "given.m"]).lattice == Path("given.m")
+
+def test_without_a_mode_the_catalogue_is_mandatory():
+    with pytest.raises(SystemExit):
+        cli.parse_args(["--lattice", "given.m"])
+
+
+def test_inputs_from_the_environment(clean_env, inputs):
+    lattice, catalogue = inputs
+    clean_env.setenv("DT4ACC_LATTICE_FILE", str(lattice))
+    clean_env.setenv("DT4ACC_ACCELERATOR_SETUP_FILE", str(catalogue))
+
+    args = cli.parse_args([])
+
+    assert args.lattice == lattice
+    assert args.accelerator_setup_file == catalogue
 
 
 def test_mode_and_lattice_together_are_refused(modes_file):
     with pytest.raises(SystemExit):
-        cli.parse_args(["--modes", str(modes_file), "--mode", "nominal", "--lattice", "x.m"])
+        cli.parse_args(["--modes", str(modes_file), "--mode", "nominal", "--lattice", "x.m", *CATALOGUE])
 
 
 def test_an_unknown_mode_is_refused(modes_file, capsys):
     with pytest.raises(SystemExit):
-        cli.parse_args(["--modes", str(modes_file), "--mode", "other"])
+        cli.parse_args(["--modes", str(modes_file), "--mode", "other", *CATALOGUE])
     assert "known: ['nominal', 'studies']" in capsys.readouterr().err
 
 
-def test_device_registration_finds_the_lattice_as_the_twin(monkeypatch, modes_file):
+def test_missing_input_file_exits(inputs, capsys):
+    lattice, _ = inputs
+    args = cli.parse_args(["--lattice", str(lattice), "--accelerator-setup-file", str(lattice.parent / "nope.json")])
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli.check_input_files(args)
+
+    assert excinfo.value.code == 1
+    assert "Accelerator setup file not found" in capsys.readouterr().err
+
+
+def test_apply_input_files_configures_this_process_and_children(inputs):
+    lattice, catalogue = inputs
+    args = cli.parse_args(["--lattice", str(lattice), "--accelerator-setup-file", str(catalogue)])
+
+    cli.check_input_files(args)
+    cli.apply_input_files(args)
+
+    assert querries.get_data_file() == catalogue
+    assert os.environ["DT4ACC_ACCELERATOR_SETUP_FILE"] == str(catalogue.resolve())
+    assert os.environ["DT4ACC_LATTICE_FILE"] == str(lattice.resolve())
+
+
+def test_device_registration_finds_the_inputs_as_the_twin(modes_file):
     from dt4acc.custom_facility.soleil import register_devices
 
-    monkeypatch.delenv("DT4ACC_LATTICE_FILE", raising=False)
-    args = register_devices.parse_args(["--register-devices"])
-    assert args.lattice == cli.DEFAULT_LATTICE_FILE
+    with pytest.raises(SystemExit):
+        register_devices.parse_args(["--register-devices", *CATALOGUE])
+
+    args = register_devices.parse_args(["--register-devices", "--lattice", "given.m", *CATALOGUE])
+    assert args.lattice == Path("given.m")
+    assert args.accelerator_setup_file == Path("catalogue.json")
     assert args.register_devices
 
-    args = register_devices.parse_args(["--modes", str(modes_file), "--mode", "studies"])
+    args = register_devices.parse_args(["--modes", str(modes_file), "--mode", "studies", *CATALOGUE])
     assert args.lattice == modes_file.parent / "studies.m"
     assert args.operation_mode.name == "studies"
 
     with pytest.raises(SystemExit):
-        register_devices.parse_args(["--modes", str(modes_file), "--mode", "other"])
+        register_devices.parse_args(["--modes", str(modes_file), "--mode", "studies"])
+    with pytest.raises(SystemExit):
+        register_devices.parse_args(["--modes", str(modes_file), "--mode", "other", *CATALOGUE])
 
 
 def test_list_modes_prints_them_and_exits(modes_file, capsys):
@@ -63,3 +152,24 @@ def test_list_modes_prints_them_and_exits(modes_file, capsys):
     assert exit_.value.code == 0
     out = capsys.readouterr().out
     assert "nominal (default)" in out and "studies" in out
+
+
+def test_no_default_catalogue():
+    querries.configure_data_file(None)
+
+    assert querries.get_data_file() is None
+    with pytest.raises(RuntimeError, match="DT4ACC_ACCELERATOR_SETUP_FILE"):
+        querries.require_data_file()
+
+
+def test_facility_default_catalogue_only_when_none_given(tmp_path):
+    default = tmp_path / "default.json"
+    given = tmp_path / "given.json"
+
+    querries.configure_data_file(None)
+    assert querries.configure_default_data_file(default) == default
+    assert os.environ["DT4ACC_ACCELERATOR_SETUP_FILE"] == str(default)
+
+    querries.configure_data_file(given)
+    assert querries.configure_default_data_file(default) == given
+    assert os.environ["DT4ACC_ACCELERATOR_SETUP_FILE"] == str(given)
