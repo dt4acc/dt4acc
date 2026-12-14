@@ -268,6 +268,23 @@ def _start_tango_server_process(
     )
 
 
+def _release_tango_client() -> None:
+    """Drop this process's Tango client before the device servers are forked.
+
+    ensure_devices() talks to the Tango database, which leaves an omniORB
+    client and an open connection to sys/database/2 in this process. On Linux
+    the servers are forked: each would inherit that client and share the same
+    socket, and servers starting together then mix their database calls
+    ("Failed to connect to device sys/database/2", "A Tango process died
+    during startup"). Spawned processes (Windows) start clean, so this is
+    harmless there. Tango objects created later (the calculation heartbeat's
+    DeviceProxy) build a new client.
+    """
+    import tango
+
+    tango.ApiUtil.cleanup()
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -302,7 +319,8 @@ def main():
     # 2. Register Tango devices in DB
     # single_server_args = register_all_devices()
     single_server_args = ensure_devices(register_missing=False)
-    simulator_server_args = [args for args in single_server_args if args[0] == "simulator"]
+    _release_tango_client()
+    simulator_server_args =[args for args in single_server_args if args[0] == "simulator"]
     device_server_args = list(single_server_args.copy())
     for arg in simulator_server_args:
         device_server_args.remove(arg)
