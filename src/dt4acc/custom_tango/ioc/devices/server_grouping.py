@@ -7,14 +7,18 @@ therefore grouped (DT4ACC_TANGO_SERVER_GROUPING):
 
 - ``cell`` (the default): one server per cell, the part of the domain
   before its first ``-``: an arc and its straight section, e.g. all the
-  devices of AN01-AR and AN01-SD in the server ``AN01/twin``. A domain
-  without ``-`` is a cell of its own;
-- ``domain``: one server per domain, e.g. ``AN01-AR/twin``;
+  devices of AN01-AR and AN01-SD in the server ``DT4ACCTwin/AN01``. A
+  domain without ``-`` is a cell of its own;
+- ``domain``: one server per domain, e.g. ``DT4ACCTwin/AN01-AR``;
 - ``family``: one server per domain and family, e.g. ``AN01-AR/EM-COR``
-  (the grouping before).
+  (the grouping and the server names before).
 
+As Tango names servers ``executable/instance``, the twin's servers share
+the executable name ``DT4ACCTwin`` and the cell or domain is the instance.
 The simulator's devices (``simulator/ringsimulator/ringsimulator``,
-``simulator/rfpc/rfpc``) keep a server each whatever the grouping.
+``simulator/rfpc/rfpc``) keep a server each: ``DT4ACCTwin/ringsimulator``,
+``DT4ACCTwin/rfpc`` (``simulator/ringsimulator``, ``simulator/rfpc`` with
+``family``).
 
 SOLEIL II V3636 (1844 devices), ready line of the full twin, launching
 every server at once (2026-12-14):
@@ -41,8 +45,8 @@ from dt4acc_lib.model.utils.tango_resource_locator import TangoResourceLocator
 SERVER_GROUPING_ENV = "DT4ACC_TANGO_SERVER_GROUPING"
 GROUPINGS = ("cell", "domain", "family")
 DEFAULT_GROUPING = "cell"
-#: the instance name of a server grouping a cell or a domain
-DOMAIN_INSTANCE = "twin"
+#: the executable name of the twin's servers (cell and domain groupings)
+SERVER_NAME = "DT4ACCTwin"
 #: domains whose devices keep a server per family
 SEPARATE_DOMAINS = ("simulator",)
 
@@ -58,8 +62,10 @@ def server_for(device_name: str) -> tuple[str, str]:
     """(server name, instance name) of the Tango server hosting ``device_name``."""
     trl = TangoResourceLocator.from_trl(device_name)
     grouping = server_grouping()
-    if grouping == "family" or trl.domain in SEPARATE_DOMAINS:
+    if grouping == "family":
         return trl.domain, trl.family
+    if trl.domain in SEPARATE_DOMAINS:
+        return SERVER_NAME, trl.family
     if grouping == "cell":
-        return trl.domain.split("-", 1)[0], DOMAIN_INSTANCE
-    return trl.domain, DOMAIN_INSTANCE
+        return SERVER_NAME, trl.domain.split("-", 1)[0]
+    return SERVER_NAME, trl.domain

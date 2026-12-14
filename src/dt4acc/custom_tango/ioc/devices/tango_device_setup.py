@@ -1,6 +1,7 @@
 # tango_device_setup.py
 from tango import Database, DbDevInfo, DevFailed
 
+import time
 from dataclasses import dataclass, field
 from typing import Any, Sequence, Tuple
 from dt4acc.core.utils.logger import get_logger
@@ -267,7 +268,9 @@ def check_devices() -> DeviceCheckReport:
     """
     db = Database()
     report = DeviceCheckReport()
+    t0 = time.perf_counter()
     plan = build_device_plan()
+    t_plan = time.perf_counter()
 
     for expected in plan.devices:
         try:
@@ -286,6 +289,10 @@ def check_devices() -> DeviceCheckReport:
         except Exception as e:
             report.errors.append(f"{expected.kind}: {expected.name}: {e}")
 
+    logger.warning(
+        "Device check: plan of %d devices in %.1f s, database checked in %.1f s",
+        len(plan.devices), t_plan - t0, time.perf_counter() - t_plan,
+    )
     return report
 # Map JSON "type" field → Tango device class name
 _TYPE_TO_CLASS = {
@@ -572,7 +579,9 @@ def register_all_devices():
         list[(server_name, instance_name)] : all unique device servers to start.
     """
     db = Database()
+    t0 = time.perf_counter()
     plan = build_device_plan()
+    t_plan = time.perf_counter()
     unique_servers: set[tuple[str, str]] = set(plan.servers)
 
     logger.info("📝 Registering ALL devices into Tango DB...")
@@ -593,6 +602,10 @@ def register_all_devices():
     # ------------------------------------------------------------
     _register_dservers(db, unique_servers)
 
+    logger.warning(
+        "Device registration: plan of %d devices in %.1f s, %d servers registered in %.1f s",
+        len(plan.devices), t_plan - t0, len(unique_servers), time.perf_counter() - t_plan,
+    )
     return sorted(unique_servers)
 
 
