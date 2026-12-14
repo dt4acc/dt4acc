@@ -44,6 +44,7 @@ from tango import DeviceProxy, DevFailed
 from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _run_mexec_service, _connect_to_mexec_service
 from dt4acc.custom_tango.ioc.devices.tango_device_setup import register_all_devices, ensure_devices
 from dt4acc.custom_tango.ioc.devices.virtual_devices import RING_SIM_DEV
+from dt4acc.custom_tango.ioc.devices.server_grouping import server_for
 from dt4acc.custom_tango.ioc import single_server
 from dt4acc.core.utils.logger import get_logger
 
@@ -341,7 +342,8 @@ def main():
     single_server_args = ensure_devices(register_missing=False)
     _release_tango_client()
     _limit_server_blas_threads()
-    simulator_server_args =[args for args in single_server_args if args[0] == "simulator"]
+    # the ring simulator's server first (the calculation heartbeat targets it)
+    simulator_server_args = [args for args in single_server_args if tuple(args) == server_for(RING_SIM_DEV)]
     device_server_args = list(single_server_args.copy())
     for arg in simulator_server_args:
         device_server_args.remove(arg)

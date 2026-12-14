@@ -17,7 +17,7 @@ src/dt4acc/custom_facility/soleil/run_soleil_twin.py  ← SOLEIL launch script (
             │     Runs TranslatingCommandExecutionEngine (mexec).
             │     Exposes SyncMexecProxy via TCP socket (port 50200).
             │
-            ├── TangoServerProcess × N  (one per cell, e.g. AN01/twin)
+            ├── TangoServerProcess × N  (one per cell, e.g. DT4ACCTwin/AN01)
             │     Each connects to MexecService and asks it what it needs
             │     from the lattice (no pyAT in a server process).
             │     Runs tango.server.run([MultipoleDevice, ...])
@@ -214,7 +214,7 @@ This is useful after a measurement campaign to confirm the current lattice state
 | `DT4ACC_LATTICE_FILE` | `~/Documents/dt4acc_soleil_twin_data/SOLEIL_II_...m` | AT lattice file path |
 | `DT4ACC_TANGO_HOST` | `localhost:10000` | Overrides `--tango-host` |
 | `DT4ACC_VIEW` | `design` | Command view (`design` or `device`) |
-| `DT4ACC_TANGO_SERVER_GROUPING` | `cell` | Devices per server process: `cell` (an arc and its straight section, `AN01/twin`), `domain` (`AN01-AR/twin`) or `family` (`AN01-AR/EM-COR`, the former grouping). Changing it needs a new Tango database (`--force-kill-db`) |
+| `DT4ACC_TANGO_SERVER_GROUPING` | `cell` | Devices per server process: `cell` (an arc and its straight section, `DT4ACCTwin/AN01`), `domain` (`DT4ACCTwin/AN01-AR`) or `family` (`AN01-AR/EM-COR`, the former grouping). Changing it needs a new Tango database (`--force-kill-db`) |
 | `DT4ACC_TANGO_START_BATCH_SIZE` | `0` | Servers started together (`0`: all at once) |
 
 ### Startup footprint
