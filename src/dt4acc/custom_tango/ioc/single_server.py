@@ -24,7 +24,7 @@ from collections import defaultdict
 from typing import Sequence
 
 from dt4acc_lib.interfaces.backend.calculation_states import CalculationStates
-from dt4acc_lib.model.utils.tango_resource_locator import TangoResourceLocator
+from dt4acc.custom_tango.ioc.devices.server_grouping import server_for
 
 from dt4acc.config.data.querries import get_controlled_elements, get_unique_magnet_power_converters, get_elements_per_power_converter
 from dt4acc.config.data.querries import get_rf_cavity_uuids
@@ -482,10 +482,10 @@ def main_loop(server_name: str, instance_name: str, event=None):
                     )
 
                 try:
-                    trl = TangoResourceLocator.from_trl(magnet_name)
+                    served_here = server_for(magnet_name) == (server_name, instance_name)
                 except AssertionError:
                     continue
-                if trl.domain == server_name and trl.family == instance_name:
+                if served_here:
                     _add_cache_element(
                         uuid=magnet_name if by_name and mtype != "RFCavity" else uuid,
                         props=props,

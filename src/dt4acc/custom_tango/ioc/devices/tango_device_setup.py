@@ -23,6 +23,7 @@ from dt4acc.custom_tango.ioc.mexec_client import (
     lattice_properties_for_device,
 )
 from dt4acc_lib.model.utils.tango_resource_locator import TangoResourceLocator
+from dt4acc.custom_tango.ioc.devices.server_grouping import server_for
 
 logger = get_logger()
 
@@ -116,8 +117,7 @@ def build_device_plan() -> DevicePlan:
             magnet_uuid = m.get("uuid", "")
             magnet_type = m.get("type", "")
 
-            trl = TangoResourceLocator.from_trl(magnet_name)
-            server_name, instance_name = trl.domain, trl.family
+            server_name, instance_name = server_for(magnet_name)
 
             if magnet_type == "Steerer":
                 class_name = _steerer_class(magnet_name)
@@ -151,8 +151,7 @@ def build_device_plan() -> DevicePlan:
                 continue
             seen.add(pc_name)
 
-            trl = TangoResourceLocator.from_trl(pc_name)
-            server_name, instance_name = trl.domain, trl.family
+            server_name, instance_name = server_for(pc_name)
             pc_magnet_names = [m["name"] for m in get_elements_per_power_converter(pc_name)]
 
             props: dict[str, list[str]] = {}
@@ -177,8 +176,7 @@ def build_device_plan() -> DevicePlan:
             dev_type = m.get("type", "")
             class_name = _TYPE_TO_CLASS.get(dev_type, "MultipoleDevice")
 
-            trl = TangoResourceLocator.from_trl(dev_name)
-            server_name, instance_name = trl.domain, trl.family
+            server_name, instance_name = server_for(dev_name)
 
             props: dict[str, list[str]] = {}
             if dev_uuid:
@@ -195,27 +193,23 @@ def build_device_plan() -> DevicePlan:
             )
 
     # Ring simulator
-    trl = TangoResourceLocator.from_trl(RING_SIM_DEV)
     _add_expected_device(
         plan,
         "ring_simulator",
         RING_SIM_DEV,
         "RingSimulatorDevice",
-        trl.domain,
-        trl.family,
+        *server_for(RING_SIM_DEV),
         {},
     )
 
     # Cavity power converter — one shared PC for all cavities
     for cavity_pc_name in get_unique_power_converters_for_types(["RFCavity"]):
-        trl = TangoResourceLocator.from_trl(cavity_pc_name)
         _add_expected_device(
             plan,
             "cavity_power_converter",
             cavity_pc_name,
             "CavityPowerConverterDevice",
-            trl.domain,
-            trl.family,
+            *server_for(cavity_pc_name),
             {},
         )
 
@@ -234,8 +228,7 @@ def build_device_plan() -> DevicePlan:
 
         orbit_index, bpm_spos = _bpm_orbit_index_and_s_pos(bpm, bpm_positions)
         try:
-            trl = TangoResourceLocator.from_trl(bpm_name)
-            server_name, instance_name = trl.domain, trl.family
+            server_name, instance_name = server_for(bpm_name)
 
             props = {
                 "lattice_id": [bpm_uuid] if bpm_uuid else [],
@@ -262,8 +255,9 @@ def check_devices() -> DeviceCheckReport:
     """
     Read-only validation entry point.
 
-    This version only checks whether Tango can resolve each expected
-    device with get_device_info(). It does not validate properties yet.
+    This version checks whether Tango can resolve each expected device with
+    get_device_info(), and that it is registered in the server that serves
+    it (server_grouping.server_for). It does not validate properties yet.
     """
     db = Database()
     report = DeviceCheckReport()
@@ -272,10 +266,17 @@ def check_devices() -> DeviceCheckReport:
     for expected in plan.devices:
         try:
             info = db.get_device_info(expected.name)
-            if info is not None:
-                report.present.append(f"{expected.kind}: {expected.name}")
-            else:
+            if info is None:
                 report.missing.append(f"{expected.kind}: {expected.name}")
+            elif getattr(info, "ds_full_name", expected.server_str) != expected.server_str:
+                # registered with another server grouping (server_grouping)
+                report.errors.append(
+                    f"{expected.kind}: {expected.name}: registered in server "
+                    f"{info.ds_full_name}, expected {expected.server_str} "
+                    "(recreate the Tango database, e.g. --force-kill-db)"
+                )
+            else:
+                report.present.append(f"{expected.kind}: {expected.name}")
         except Exception as e:
             report.errors.append(f"{expected.kind}: {expected.name}: {e}")
 
@@ -356,10 +357,7 @@ def _register_magnets(db: Database, unique_servers: set[tuple[str, str]]):
             magnet_uuid = m.get("uuid", "")
             magnet_type = m.get("type", "")
             try:
-                trl = TangoResourceLocator.from_trl(magnet_name)
-                domain, family = trl.domain, trl.family
-                server_name   = domain
-                instance_name = family
+                server_name, instance_name = server_for(magnet_name)
                 server_str    = f"{server_name}/{instance_name}"
                 unique_servers.add((server_name, instance_name))
 
@@ -409,10 +407,7 @@ def _register_power_converters(db: Database, unique_servers: set[tuple[str, str]
                 continue
             registered_pcs.add(pc_name)
             try:
-                trl = TangoResourceLocator.from_trl(pc_name)
-                domain, family = trl.domain, trl.family
-                server_name   = domain
-                instance_name = family
+                server_name, instance_name = server_for(pc_name)
                 server_str    = f"{server_name}/{instance_name}"
                 unique_servers.add((server_name, instance_name))
 
@@ -447,10 +442,7 @@ def _register_cavities(db: Database, unique_servers: set[tuple[str, str]]):
             dev_type  = m.get("type", "")
             class_name = _TYPE_TO_CLASS.get(dev_type, "MultipoleDevice")
             try:
-                trl = TangoResourceLocator.from_trl(dev_name)
-                domain, family = trl.domain, trl.family
-                server_name   = domain
-                instance_name = family
+                server_name, instance_name = server_for(dev_name)
                 server_str    = f"{server_name}/{instance_name}"
                 unique_servers.add((server_name, instance_name))
 
@@ -476,10 +468,7 @@ def _register_ring_simulator(db: Database, unique_servers: set[tuple[str, str]])
     # 3) Single RingSimulatorDevice — the twin's physics (orbit, tunes, ...)
     # ------------------------------------------------------------
     try:
-        trl = TangoResourceLocator.from_trl(RING_SIM_DEV)
-        domain, family = trl.domain, trl.family
-        server_name   = domain
-        instance_name = family
+        server_name, instance_name = server_for(RING_SIM_DEV)
         server_str    = f"{server_name}/{instance_name}"
         unique_servers.add((server_name, instance_name))
 
@@ -497,10 +486,7 @@ def _register_cavity_power_converter(db: Database, unique_servers: set[tuple[str
     """Register the shared cavity power converter (one PC for all cavities)."""
     for cavity_pc_name in get_unique_power_converters_for_types(["RFCavity"]):
         try:
-            trl = TangoResourceLocator.from_trl(cavity_pc_name)
-            domain, family = trl.domain, trl.family
-            server_name   = domain
-            instance_name = family
+            server_name, instance_name = server_for(cavity_pc_name)
             server_str    = f"{server_name}/{instance_name}"
             unique_servers.add((server_name, instance_name))
 
@@ -535,10 +521,7 @@ def _register_bpms(db: Database, unique_servers: set[tuple[str, str]]):
             logger.warning("BPM %s: uuid=%s not found in lattice BPM map", bpm_name, bpm_uuid)
 
         try:
-            trl = TangoResourceLocator.from_trl(bpm_name)
-            domain, family, member = trl.domain, trl.family, trl.member
-            server_name   = domain
-            instance_name = family
+            server_name, instance_name = server_for(bpm_name)
             server_str    = f"{server_name}/{instance_name}"
             unique_servers.add((server_name, instance_name))
 
@@ -619,7 +602,15 @@ def ensure_devices(register_missing: bool = False):
     if register_missing:
         return register_all_devices()
 
-    tmp = [family_trl_to_single_server_arguments(trl) for trl in check_devices().present]
+    report = check_devices()
+    if report.errors:
+        logger.warning(
+            "%d devices will not be served: %s%s",
+            len(report.errors),
+            "; ".join(report.errors[:3]),
+            " ..." if len(report.errors) > 3 else "",
+        )
+    tmp = [family_trl_to_single_server_arguments(trl) for trl in report.present]
     single_server_args = list(set(tmp))
     return single_server_args
 
@@ -628,8 +619,7 @@ def family_trl_to_single_server_arguments(family_and_trl: Sequence[str]) -> Tupl
     """Todo: need to rework DeviceCheckReport to contain proper isolated TRL's
     """
     family, trl = family_and_trl.split(":")
-    t = TangoResourceLocator.from_trl(trl.strip())
-    return t.domain, t.family
+    return server_for(trl.strip())
 
 
 def get_all_device_classes():
