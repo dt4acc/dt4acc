@@ -2,11 +2,10 @@
 
 Starts the mexec service and the tango device
 """
-import os
-
 from dt4acc.custom_facility.soleil.run_soleil_twin import _soleil_load_managers
 from dt4acc.custom_facility.soleil.utils.command_line_interface import (
     apply_input_files,
+    apply_tango_host,
     check_input_files,
     display_setup_from_args,
     parse_args,
@@ -22,7 +21,7 @@ def main():
     print("Starting SOLEIL twin physics mexec engine")
     display_setup_from_args(args)
     apply_input_files(args)
-    os.environ["TANGO_HOST"] = args.tango_host
+    apply_tango_host(args)
 
     # Todo: need to improve handling configurations for load managers etc
     mexec_server_for_physics_engine.LOAD_MANAGERS_FN = _soleil_load_managers

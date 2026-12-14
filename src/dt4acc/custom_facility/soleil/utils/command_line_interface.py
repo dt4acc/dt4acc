@@ -64,8 +64,9 @@ def build_args_parser():
     )
     parser.add_argument(
         "--tango-host",
-        default=os.environ.get("DT4ACC_TANGO_HOST", "localhost:10000"),
-        help="Tango database host:port (default: localhost:10000)",
+        default=os.environ.get("DT4ACC_TANGO_HOST") or os.environ.get("TANGO_HOST") or "localhost:10000",
+        help="Tango database host:port; overrides TANGO_HOST"
+             " (default: DT4ACC_TANGO_HOST, else TANGO_HOST, else localhost:10000)",
     )
     parser.add_argument(
         "--heartbeat-period",
@@ -172,6 +173,15 @@ def apply_input_files(args):
     os.environ[LATTICE_ENV] = str(Path(args.lattice).resolve())
     os.environ[ACCELERATOR_SETUP_ENV] = str(Path(args.accelerator_setup_file).resolve())
     configure_data_file(args.accelerator_setup_file)
+
+
+def apply_tango_host(args):
+    """--tango-host wins over an inherited TANGO_HOST, for this process and its children.
+
+    Call it before the first tango.Database() / DeviceProxy: cpptango reads
+    TANGO_HOST when it first connects to the database.
+    """
+    os.environ["TANGO_HOST"] = args.tango_host
 
 
 def standard_setup_from_environment():

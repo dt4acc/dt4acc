@@ -46,6 +46,7 @@ from pathlib import Path
 
 from dt4acc.custom_facility.soleil.utils.command_line_interface import (
     apply_input_files,
+    apply_tango_host,
     check_input_files,
     display_setup_from_args,
     parse_args,
@@ -87,7 +88,7 @@ def main():
 
     print("Starting SOLEIL Digital Twin (all servers)")
     display_setup_from_args(args)
-    os.environ["TANGO_HOST"] = args.tango_host
+    apply_tango_host(args)
     # before anything reads the catalogue (dt4acc.config.data.querries); the
     # lattice as a full path: the ring simulator device shows it
     apply_input_files(args)

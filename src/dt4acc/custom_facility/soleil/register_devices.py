@@ -2,11 +2,12 @@
 
 Usage
 -----
-    python -m dt4acc.custom_facility.soleil.register_devices --register-devices
+    dt4acc_soleil_register --register-devices [--tango-host HOST:PORT]
         (--lattice LATTICE | --mode NAME [--modes FILE]) --accelerator-setup-file CATALOGUE
+    python -m dt4acc.custom_facility.soleil.register_devices ...   # same
 
 Same inputs as dt4acc_soleil (run_soleil_twin). Without --register-devices,
-only reports the present / missing devices.
+only reports the present / missing devices. --tango-host wins over TANGO_HOST.
 """
 
 import json
@@ -16,17 +17,13 @@ from typing import Sequence
 
 from dt4acc.custom_facility.soleil.utils.command_line_interface import (
     apply_input_files,
+    apply_tango_host,
     build_args_parser,
     check_input_files,
     display_setup_from_args,
     resolve_inputs,
 )
 from dt4acc.core.bl import handle_lattice
-from dt4acc.custom_tango.ioc.devices.tango_device_setup import (
-    register_all_devices,
-    check_devices,
-    family_trl_to_single_server_arguments,
-)
 
 
 def display_server_report(server_report):
@@ -36,7 +33,7 @@ def display_server_report(server_report):
 
     if len(server_report.missing):
         print("missing:")
-        pprint.pprint(server_report.errors, compact=True)
+        pprint.pprint(server_report.missing, compact=True)
 
     txt = f"""Server summary report
 
@@ -46,6 +43,8 @@ def display_server_report(server_report):
 
 
 def export_present_devices(trls: Sequence[str], filename: str) -> None:
+    from dt4acc.custom_tango.ioc.devices.tango_device_setup import family_trl_to_single_server_arguments
+
     data = [family_trl_to_single_server_arguments(t) for t in trls]
     with open(filename, "wt") as fp:
         json.dump(data, fp, indent=4)
@@ -67,7 +66,9 @@ def main():
     args = parse_args()
     check_input_files(args)
     display_setup_from_args(args)
-    # before the first catalogue read (dt4acc.config.data.querries)
+    # before the first tango.Database() (tango_device_setup is imported below)
+    # and the first catalogue read (dt4acc.config.data.querries)
+    apply_tango_host(args)
     apply_input_files(args)
     handle_lattice.lattice_loader.set_lattice_file(args.lattice)
 
@@ -80,6 +81,8 @@ def main():
         "DT4ACC_LOAD_MANAGERS",
         "dt4acc.custom_facility.soleil.liasion_translator_setup:load_managers",
     )
+
+    from dt4acc.custom_tango.ioc.devices.tango_device_setup import check_devices, register_all_devices
 
     if args.register_devices:
         servers = register_all_devices()
