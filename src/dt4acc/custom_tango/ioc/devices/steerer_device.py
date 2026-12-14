@@ -15,6 +15,11 @@ kick angle horizontally). The attribute's unit follows, see _strength_unit.
 Steerers can share a UUID in the AT lattice. The lattice_property DB property
 routes horizontal devices to B1/PolynomB[0] and vertical devices to
 A1/PolynomA[0].
+
+A steerer hosted by an ``at.Corrector`` (no PolynomB / PolynomA) routes to
+x_kick / y_kick (KickAngle[0] / KickAngle[1]) instead, and publishes the same
+magnetic_strength as a multipole with the equivalent dipole term: see
+dt4acc.custom_facility.model.at_integrated_strength.kick_factor.
 """
 
 from tango.server import attribute, command, device_property
