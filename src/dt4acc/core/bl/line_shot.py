@@ -26,6 +26,7 @@ particles leaving it (NaN: lost in the line).
 import math
 import warnings
 from dataclasses import dataclass, fields, replace
+from numbers import Integral
 from typing import Dict, List, Optional, Sequence
 
 import at
@@ -98,30 +99,23 @@ def _floats(values, n, name):
     return values
 
 
-def _integer(value, name: str) -> int:
-    """``value`` as an int: an integer (2.0 too), not a bool, nothing to round"""
-    if isinstance(value, (bool, np.bool_)):
-        raise ValueError(f"{name} {value!r}: expected an integer")
-    try:
-        r = int(value)
-    except (TypeError, ValueError, OverflowError):
-        raise ValueError(f"{name} {value!r}: expected an integer") from None
-    if r != value:
-        raise ValueError(f"{name} {value!r}: expected an integer")
-    return r
+def _require_integer(value, name: str) -> None:
+    """refuse what is not an integer (1.5, "10", True); nothing is converted: the callers have integers"""
+    if isinstance(value, bool) or not isinstance(value, Integral):
+        raise ValueError(f"{name}: expected an integer, got {value!r}")
 
 
 def _check(settings):
     """the settings, checked: finite, rms and emittances not negative"""
     if isinstance(settings, BunchSettings):
-        n = _integer(settings.n_particles, "n_particles")
-        if not 1 <= n <= MAX_PARTICLES:
-            raise ValueError(f"n_particles {n}: expected 1 .. {MAX_PARTICLES}")
-        settings = replace(settings, n_particles=n, emittance=_floats(settings.emittance, 2, "emittance"))
+        _require_integer(settings.n_particles, "n_particles")
+        if not 1 <= settings.n_particles <= MAX_PARTICLES:
+            raise ValueError(f"n_particles {settings.n_particles}: expected 1 .. {MAX_PARTICLES}")
+        settings = replace(settings, emittance=_floats(settings.emittance, 2, "emittance"))
     elif isinstance(settings, JitterSettings):
         settings = replace(settings, entry=_floats(settings.entry, 4, "jitter entry"))
     elif isinstance(settings, StaticErrorSettings):
-        settings = replace(settings, seed=_integer(settings.seed, "seed"))
+        _require_integer(settings.seed, "seed")
     for f in fields(settings):
         value = getattr(settings, f.name)
         for v in (value if isinstance(value, tuple) else (value,)):
@@ -203,13 +197,15 @@ class LineShot:
                   jitter_seed: Optional[int] = None) -> None:
         """change some settings (dicts of the fields); all checked before any is taken.
         ``jitter_seed``: the shots' random sequence starts anew from it (reproducible)"""
+        if jitter_seed is not None:
+            _require_integer(jitter_seed, "jitter_seed")
         new_bunch = _check(replace(self.bunch, **bunch)) if bunch else self.bunch
         new_jitter = _check(replace(self.jitter, **jitter)) if jitter else self.jitter
         new_errors = _check(replace(self.errors, **errors)) if errors else self.errors
         new_elements = replace(self.elements, **{k: tuple(v) for k, v in elements.items()}) if elements else self.elements
         self.bunch, self.jitter, self.errors, self.elements = new_bunch, new_jitter, new_errors, new_elements
         if jitter_seed is not None:
-            self._rng = np.random.default_rng(_integer(jitter_seed, "jitter_seed"))
+            self._rng = np.random.default_rng(jitter_seed)
 
     @property
     def is_trivial(self) -> bool:
