@@ -48,6 +48,16 @@ def _match(doc: Dict[str, Any], field: str, allowed: Iterable[str]) -> bool:
     return doc.get(field) in allowed
 
 
+def _controllable(doc: Dict[str, Any]) -> bool:
+    """False for an element marked ``"controllable": false`` (e.g. a permanent
+    magnet): it stays in the lattice, but gets no device and no power converter"""
+    return doc.get("controllable", True) is not False
+
+
+def _controlled_data() -> List[Dict[str, Any]]:
+    return [d for d in _data() if _controllable(d)]
+
+
 # -----------------------------------------------------------------
 # public API
 # -----------------------------------------------------------------
@@ -57,12 +67,12 @@ def get_controlled_elements():
         "Quadrupole", "Sextupole", "Steerer", "SkewQuadrupoleCorrector",
         "RFCavity", "QuadrupoleCorrector", "Multipole", "Bend", "Octupole"
     }
-    return (d for d in _data() if _match(d, "type", wanted))
+    return (d for d in _controlled_data() if _match(d, "type", wanted))
 
 
 def get_elements_per_power_converter(pc: str) -> List[Dict[str, Any]]:
     """Return all controlled elements driven by the given power-converter name."""
-    return [d for d in _data() if d.get("pc") == pc]
+    return [d for d in _controlled_data() if d.get("pc") == pc]
 
 
 def get_unique_magnet_power_converters() -> List[str]:
@@ -72,14 +82,14 @@ def get_unique_magnet_power_converters() -> List[str]:
         "Quadrupole", "Sextupole", "Steerer", "SkewQuadrupoleCorrector", "QuadrupoleCorrector",
         "Multipole", "Bend", "Octupole"
     }
-    return sorted({d["pc"] for d in _data()
+    return sorted({d["pc"] for d in _controlled_data()
                    if _match(d, "type", wanted) and d.get("pc")})
 
 
 def get_unique_power_converters_for_types(type_list: Iterable[str]) -> List[str]:
     """Distinct list of power-converter names for the supplied magnet types."""
     wanted = set(type_list)
-    return sorted({d["pc"] for d in _data()
+    return sorted({d["pc"] for d in _controlled_data()
                    if _match(d, "type", wanted) and d.get("pc")})
 
 

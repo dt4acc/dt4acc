@@ -7,7 +7,7 @@ ring's BPMs. The control systems only publish it:
 * EPICS: :mod:`dt4acc.custom_epics.ioc.turn_by_turn` (PVs ``TBT:...``,
   ``<bpm>:signal:tbt:X`` / ``Y``), used by the BESSY II and MLS ring twins
 * Tango: :mod:`dt4acc.custom_tango.ioc.turn_by_turn` (the ring simulator's
-  ``tbt_*`` attributes, the BPM devices' ``XPosDD`` / ``ZPosDD``), used by
+  ``tbt_*`` attributes, the BPM devices' ``XPosDDC`` / ``YPosDDC``), used by
   the SOLEIL twin
 
 The BESSY II injection twin has its own turn by turn data: there the beam
@@ -155,10 +155,14 @@ class RingTurnByTurn:
         _, __, elem_data = optics
         return np.asarray(elem_data.closed_orbit[0], dtype=float)
 
-    def compute(self) -> TurnByTurnResult:
-        """tracks now"""
+    def compute(self, spread: Optional[np.ndarray] = None) -> TurnByTurnResult:
+        """tracks now: one particle at closed orbit + offset; ``spread`` ((n, 6), each
+        particle's offset from that start): a bunch, the BPMs see its centroid"""
         start = ParticleState.from_sequence(self.closed_orbit() + self.offset.as_array())
-        turns = self.backend.compute_track([start], self.n_turns, self.monitors, stop_at=self.get_stop_at())
+        particles = [start]
+        if spread is not None:
+            particles = [ParticleState.from_sequence(start.as_array() + d) for d in np.asarray(spread, dtype=float)]
+        turns = self.backend.compute_track(particles, self.n_turns, self.monitors, stop_at=self.get_stop_at())
         return TurnByTurnResult.from_turns(start, self.n_turns, self.monitors, turns)
 
 
