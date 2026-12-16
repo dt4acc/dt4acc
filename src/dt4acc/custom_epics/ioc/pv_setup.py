@@ -224,7 +224,7 @@ async def add_pc_pvs(
 
 
 def initialize_orbit_pvs(
-    builder, n_elements: int = config.n_elements
+    builder, n_elements: int = config.n_elements, include_update_count: bool = False
 ) -> Dict[ReadCommand, RecordWrapper]:
     """
     Initializes PVs related to beam orbit measurements.
@@ -234,7 +234,7 @@ def initialize_orbit_pvs(
         n_elements: Waveform length, sized to the loaded lattice. Defaults to
             the facility-wide constant used by BESSY II.
     """
-    return {
+    variables = {
         ReadCommand(id="beam", property="x"): builder.WaveformIn(
             f"beam:orbit:x", initial_value=[0.0], length=n_elements
         ),
@@ -254,6 +254,11 @@ def initialize_orbit_pvs(
             f"beam:orbit:found", initial_value=False
         ),
     }
+    if include_update_count:
+        variables[ReadCommand(id="beam", property="orbit_count")] = builder.longIn(
+            "beam:orbit:count", initial_value=0
+        )
+    return variables
 
 
 def initialize_tune_pvs(builder) -> Dict[ReadCommand, RecordWrapper]:

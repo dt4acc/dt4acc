@@ -5,7 +5,7 @@
 * ``<camera>:image``: ``image:height`` rows of ``image:width`` pixels of
   ``image:pixel`` mm, row 0 at the top (:mod:`dt4acc.core.bl.beam_spot`)
 * ``beam:emittance:x`` / ``y`` [m rad]: of the stored beam, calculated from
-  the ring's lattice after each new closed orbit
+  the ring's lattice after each slow optics refresh
   (:mod:`dt4acc.core.bl.emittance`); read only
 
 Each camera is a view of its lattice element (:class:`PinholeCameraView`):
@@ -15,13 +15,15 @@ a dark image.
 """
 import asyncio
 import logging
-from typing import Callable, Dict, List, Mapping, Sequence
+from concurrent.futures import Executor
+from typing import Callable, Dict, List, Mapping, Optional, Sequence
 
 import numpy as np
 from softioc import builder as softioc_builder
 
 from dt4acc.core.bl.emittance import ring_emittance
 from dt4acc.core.bl.shared_event_loop import get_shared_event_loop
+from dt4acc.core.bl.throttled_calculation import ThrottledCalculation
 
 from dt4acc.core.bl.beam_spot import spot_image
 from dt4acc.core.bl.pinhole import NO_BEAM, PLANES, BeamSpot, PinholeCamera, beam_spot
@@ -55,54 +57,82 @@ class BeamEmittance:
 
 class RingEmittancePVs:
     """``beam:emittance:x`` / ``y``: calculated from ``lattice()`` (the ring
-    backend's lattice) after each new closed orbit (:func:`hook_emittance`);
+    backend's lattice) after each slow optics refresh (:func:`hook_emittance`);
     requests that arrive while it runs are coalesced"""
 
-    def __init__(self, lattice: Callable[[], object], emittance: BeamEmittance, builder=softioc_builder):
-        self.lattice = lattice
+    def __init__(
+        self,
+        snapshot: Callable[[], object],
+        emittance: BeamEmittance,
+        builder=softioc_builder,
+        min_update_interval: float = 0.5,
+        loop=None,
+        executor: Optional[Executor] = None,
+    ):
+        """``snapshot``: the ring backend's ``snapshot`` (or a function giving a
+        lattice); ``executor``: calculate in its process (e.g. a
+        :class:`~concurrent.futures.ProcessPoolExecutor`), else in a thread"""
+        self.snapshot = snapshot
         self.emittance = emittance
-        self._dirty = False
-        self._running = False
+        self.executor = executor
+        self.loop = loop or get_shared_event_loop()
         self.rec = {
             plane: builder.aIn(f"beam:emittance:{plane}", initial_value=0.0, PREC=12, EGU="m rad")
             for plane in PLANES
         }
+        self.calculation = ThrottledCalculation(
+            compute=self._compute,
+            publish=self._publish,
+            min_interval=min_update_interval,
+            loop=self.loop,
+            on_error=self._calculation_failed,
+        )
+
+    def _lattice(self):
+        snapshot = self.snapshot()
+        return snapshot.lattice if hasattr(snapshot, "lattice") else snapshot
+
+    def _calculate(self):
+        return ring_emittance(self._lattice())
+
+    async def _compute(self):
+        lattice = self._lattice()
+        if self.executor is None:
+            return await asyncio.to_thread(ring_emittance, lattice)
+        return await asyncio.get_running_loop().run_in_executor(self.executor, ring_emittance, lattice)
+
+    @staticmethod
+    def _calculation_failed(exc):
+        logger.error("emittance: calculation failed: %s", exc)
+        return {plane: float("nan") for plane in PLANES}
 
     def trigger(self) -> None:
-        self._dirty = True
-        if not self._running:
-            self._running = True
-            asyncio.run_coroutine_threadsafe(self._run(), get_shared_event_loop())
+        self.calculation.trigger()
 
-    async def _run(self):
-        try:
-            while self._dirty:
-                self._dirty = False
-                self.update()
-        finally:
-            self._running = False
+    @property
+    def _running(self):
+        return self.calculation._running
 
     def update(self) -> None:
-        """calculate now"""
+        """Calculate and publish now; scheduled updates use the IOC loop worker."""
         try:
-            value = ring_emittance(self.lattice())
+            value = self._calculate()
         except Exception as exc:
-            logger.error("emittance: calculation failed: %s", exc)
-            value = {plane: float("nan") for plane in PLANES}
+            value = self._calculation_failed(exc)
+        self._publish(value)
+
+    def _publish(self, value: Mapping[str, float]) -> None:
         for plane in PLANES:
             self.rec[plane].set(value[plane])
         self.emittance.update(value)
 
 
 def hook_emittance(view, emittance: RingEmittancePVs):
-    """After the view publishes a new closed orbit (or none), calculate the emittance again"""
-    update_track = view.update_track
-
-    def update_track_and_emittance(var, pkg):
-        update_track(var, pkg)
+    """After new optics are published, calculate the emittance again."""
+    def update_emittance(var, pkg):
         emittance.trigger()
 
-    view.update_track = update_track_and_emittance
+    view.on_twiss(update_emittance)
     return view
 
 

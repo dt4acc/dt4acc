@@ -230,6 +230,7 @@ Computed by the twin from the lattice; some mirror machine PVs (see *machine*).
 | `beam:orbit:x` | horizontal orbit (m) |  | CA + PVA | no |
 | `beam:orbit:y` | vertical orbit (m) |  | CA + PVA | no |
 | `beam:orbit:found` | closed orbit found |  | CA + PVA | no |
+| `beam:orbit:count` | closed-orbit update counter |  | CA + PVA | no |
 | `beam:orbit:names` | element names |  | CA + PVA | no |
 | `beam:orbit:uids` | element ids |  | CA + PVA | no |
 | `beam:orbit:x0` | not updated |  | CA + PVA | no |
