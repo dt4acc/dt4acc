@@ -15,6 +15,9 @@ the beam entering the second.
 A shot (:meth:`InjectionHandover.shot`) hands over the beam as it is then: as at the
 machine, the injection is fired on demand, changes of TL2, the ring or the geometry act
 at the next shot.
+
+Todo: the hand-over should be a core component, shared with ``bessyii_injection``; to be
+reviewed together with how the ring is organised (``docs/notes/v2_status.md``, 1h).
 """
 from typing import Callable, Optional, Sequence
 

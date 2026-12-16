@@ -9,26 +9,29 @@ and caches its own x/y by index. No polling of the backend — one event
 subscription per BPM, values updated on every heartbeat calculation.
 
 Attributes (read-only, polled every 1s from local cache):
-    x   — horizontal closed-orbit position at this BPM [m]
-    y   — vertical closed-orbit position at this BPM [m]
+
+- ``x`` — horizontal closed-orbit position at this BPM [m]
+- ``y`` — vertical closed-orbit position at this BPM [m]
 
 As the Libera Brilliance Plus electronics' Tango devices of SOLEIL II:
 ``XPos<source>`` / ``YPos<source>`` [mm] and ``Sum<source>`` for the data
-sources
+sources:
 
-    SA   — slow acquisition (orbit, SOFB): the closed orbit
-    FA   — fast acquisition (FOFB, fast response matrices): the twin serves
-           the same as SA
-    DDC  — turn by turn, Digital Down Conversion: the ring simulator's latest
-           turn by turn result at this BPM (custom_tango/ioc/turn_by_turn)
-    TDP  — turn by turn, Time Domain Processing (no turn mixing): the twin
-           serves the same as DDC
+- ``SA`` — slow acquisition (orbit, SOFB): the closed orbit
+- ``FA`` — fast acquisition (FOFB, fast response matrices): the twin serves
+  the same as SA
+- ``DDC`` — turn by turn, Digital Down Conversion: the ring simulator's latest
+  turn by turn result at this BPM (custom_tango/ioc/turn_by_turn)
+- ``TDP`` — turn by turn, Time Domain Processing (no turn mixing): the twin
+  serves the same as DDC
 
-    Sum  — DDC / TDP: the particles still there at this BPM, turn after
-           turn (a beam loss shows); SA / FA: 1 with a closed orbit, else 0.
-           Not yet scaled to a beam current.
-    DDBufferSize — turns; the twin tracks one beam for all BPMs, so a
-           write sets it for all of them (ring simulator's tbt_n_turns)
+and:
+
+- ``Sum`` — DDC / TDP: the particles still there at this BPM, turn after
+  turn (a beam loss shows); SA / FA: 1 with a closed orbit, else 0.
+  Not yet scaled to a beam current.
+- ``DDBufferSize`` — turns; the twin tracks one beam for all BPMs, so a
+  write sets it for all of them (ring simulator's tbt_n_turns)
 
 Noise (#82, :mod:`dt4acc.custom_tango.ioc.devices.bpm_noise`): the ring
 simulator's ``bpm_noise_*`` settings, followed by change events. When on, the

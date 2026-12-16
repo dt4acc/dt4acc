@@ -2,20 +2,22 @@
 tango_controller.py
 ===================
 
-TANGO equivalent of the EPICS Controller in custom_epics/ioc/server.py.
+TANGO equivalent of the EPICS Controller in ``custom_epics/ioc/controller.py``.
 
 Architecture
 ------------
 
-MagnetDevice / PowerConverterDevice
-  └─ _async(controller.update(cmd, reads, delayed_reads))
-       ├─ mexec.set([cmd])                         # mutate backend lattice
-       ├─ mexec.trigger_read(reads)                # immediate readback
-       │     └─ view.dispatch(rcmd, translated)    # push to Tango virtual devices
-       └─ queue delayed_reads                      # twiss, orbit, tune
-             └─ consume + deduplicate
-                   └─ mexec.trigger_read(t_rcmds)
-                         └─ view.dispatch(...)
+.. code-block:: text
+
+    MagnetDevice / PowerConverterDevice
+      └─ _async(controller.update(cmd, reads, delayed_reads))
+           ├─ mexec.set([cmd])                         # mutate backend lattice
+           ├─ mexec.trigger_read(reads)                # immediate readback
+           │     └─ view.dispatch(rcmd, translated)    # push to Tango virtual devices
+           └─ queue delayed_reads                      # twiss, orbit, tune
+                 └─ consume + deduplicate
+                       └─ mexec.trigger_read(t_rcmds)
+                             └─ view.dispatch(...)
 
 The TANGO View dispatches results to CalculationResultView, which pushes
 data into TwissOrbitDevice / BPMManagerDevice / TuneDevice via DeviceProxy.
@@ -70,15 +72,18 @@ class TangoController(ControllerInterface):
     """
     Orchestrates backend updates and view pushes for the TANGO server.
 
-    Parallel to the EPICS Controller in custom_epics/ioc/server.py.
+    Parallel to the EPICS Controller in ``custom_epics/ioc/controller.py``.
+
     Owns:
-      - mexec  : TranslatingCommandExecutionEngine (shared across Tango processes
-                 via the SyncMexecProxy in server_manager.py)
-      - view   : TangoView (pushes results to virtual Tango devices)
-      - queue  : asyncio.Queue for delayed reads (twiss, orbit, tune)
+
+    - ``mexec``: TranslatingCommandExecutionEngine (shared across Tango
+      processes via the SyncMexecProxy in server_manager.py)
+    - ``view``: TangoView (pushes results to virtual Tango devices)
+    - ``queue``: asyncio.Queue for delayed reads (twiss, orbit, tune)
 
     Lifecycle
     ---------
+
     Call start() once after the asyncio event loop is running.
     The delayed execution task runs forever in the background.
     """

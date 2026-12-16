@@ -27,3 +27,12 @@ Twiss
     :undoc-members:
     :show-inheritance:
 
+View
+----
+
+.. automodule:: dt4acc.core.model.view
+    :members:
+    :show-inheritance:
+    :undoc-members:
+
+

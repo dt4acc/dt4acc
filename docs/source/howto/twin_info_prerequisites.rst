@@ -43,6 +43,7 @@ code as
 
 .. code-block:: python
    :linenos:
+
     def add_uid(elem):
         # This lattice marks each sector with a marker with this Family name
         if elem.FamName.startswith("SECT"):
@@ -55,6 +56,7 @@ code as
 You could also use:
 
 .. code-block:: python
+
     elem.UUID = MMLStyleDeviceIdentifier(elem.Famname, sector, child)
 
 
