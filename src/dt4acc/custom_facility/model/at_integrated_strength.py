@@ -139,7 +139,7 @@ def corrector_kick_property(element, dipole_property: str):
     """``x_kick`` / ``y_kick`` for the dipole term ``B1`` / ``A1`` of a steerer
     hosted by an ``at.Corrector`` (it has only a KickAngle), else None: the
     steerer keeps its dipole term"""
-    import at
+    import at  # here: the Tango server processes must not import pyAT (#134)
 
     if isinstance(element, at.Corrector):
         return _CORRECTOR_KICK_PROPERTIES.get(dipole_property)
