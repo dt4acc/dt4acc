@@ -1,8 +1,8 @@
 """SOLEIL twin: --mode / --modes / --list-modes (#81) and the mandatory inputs
 
 The lattice comes from --mode, --lattice or $DT4ACC_LATTICE_FILE (no default);
-the device catalogue from --accelerator-setup-file or
-$DT4ACC_ACCELERATOR_SETUP_FILE, with or without a mode (no default).
+the device catalogue from --accelerator-setup-file, the mode's own catalogue
+(not both) or $DT4ACC_ACCELERATOR_SETUP_FILE (no default).
 """
 import os
 from pathlib import Path
@@ -173,3 +173,61 @@ def test_facility_default_catalogue_only_when_none_given(tmp_path):
     querries.configure_data_file(given)
     assert querries.configure_default_data_file(default) == given
     assert os.environ["DT4ACC_ACCELERATOR_SETUP_FILE"] == str(given)
+
+
+@pytest.fixture
+def modes_with_catalogues(tmp_path) -> Path:
+    modes = tmp_path / "modes.yaml"
+    modes.write_text("modes:\n  own: {lattice: a.m, accelerator_setup: own.json}\n  without: b.m\n"
+                     "  missing: {lattice: c.m, accelerator_setup: no_such.json}\n")
+    for name in ("a.m", "b.m", "c.m"):
+        (tmp_path / name).write_text("% lattice\n")
+    (tmp_path / "own.json").write_text("[]")
+    return modes
+
+
+def test_a_modes_catalogue_comes_before_the_environments(modes_with_catalogues, clean_env, tmp_path):
+    clean_env.setenv("DT4ACC_ACCELERATOR_SETUP_FILE", "environment.json")
+
+    def catalogue(mode):
+        return cli.parse_args(["--modes", str(modes_with_catalogues), "--mode", mode]).accelerator_setup_file
+
+    assert catalogue("own") == tmp_path / "own.json"
+    assert catalogue("without") == Path("environment.json")
+
+
+def test_a_modes_catalogue_is_used_by_this_process_and_children(modes_with_catalogues, tmp_path):
+    args = cli.parse_args(["--modes", str(modes_with_catalogues), "--mode", "own"])
+
+    cli.check_input_files(args)
+    cli.apply_input_files(args)
+
+    assert querries.get_data_file() == tmp_path / "own.json"
+    assert os.environ["DT4ACC_ACCELERATOR_SETUP_FILE"] == str((tmp_path / "own.json").resolve())
+
+
+def test_a_mode_with_its_catalogue_and_the_option_are_refused(modes_with_catalogues, capsys):
+    with pytest.raises(SystemExit):
+        cli.parse_args(["--modes", str(modes_with_catalogues), "--mode", "own", *CATALOGUE])
+    assert "not both" in capsys.readouterr().err
+
+    # a mode without a catalogue of its own takes the option
+    args = cli.parse_args(["--modes", str(modes_with_catalogues), "--mode", "without", *CATALOGUE])
+    assert args.accelerator_setup_file == Path("catalogue.json")
+
+
+def test_a_modes_missing_catalogue_exits(modes_with_catalogues, capsys):
+    args = cli.parse_args(["--modes", str(modes_with_catalogues), "--mode", "missing"])
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli.check_input_files(args)
+
+    assert excinfo.value.code == 1
+    assert "no_such.json" in capsys.readouterr().err
+
+
+def test_the_transfer_line_has_no_operation_modes():
+    from dt4acc.custom_facility.soleil_tl2.utils.command_line_interface import build_args_parser
+
+    with pytest.raises(SystemExit):
+        build_args_parser().parse_args(["--mode", "nominal"])

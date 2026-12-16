@@ -14,3 +14,12 @@ Controller
     :undoc-members:
     :show-inheritance:
 
+View interface
+--------------
+
+.. automodule:: dt4acc.core.interfaces.view_interface
+    :members:
+    :show-inheritance:
+    :undoc-members:
+
+

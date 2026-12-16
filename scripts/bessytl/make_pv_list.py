@@ -214,7 +214,7 @@ def main(a):
 
     def group(title, fields, devices, placeholder, names=None):
         """Field table (one protocol per field over all devices) and the device names."""
-        out = [f"#### {title} ({len(devices)})", "", *TABLE_HEAD]
+        out = [f"### {title} ({len(devices)})", "", *TABLE_HEAD]
         for f, desc, write, machine in fields:
             pvs = [f"{d}:{f}" for d in devices]
             missing = [pv for pv in pvs if pv not in proto]
@@ -261,7 +261,7 @@ def main(a):
     for title, pvdescs in VIRTUAL:
         rows = [r for r in pvdescs if r[0] in proto]
         if rows:
-            lines += [f"#### {title}", "", *TABLE_HEAD,
+            lines += [f"### {title}", "", *TABLE_HEAD,
                       *[row(pv, d, w, proto[pv], m) for pv, d, w, m in rows], ""]
             seen.update(r[0] for r in rows)
 

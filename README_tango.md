@@ -3,6 +3,16 @@
 A TANGO-based digital twin of the SOLEIL II storage ring, built on top of pyAT
 and the `dt4acc_lib` accelerator model library.
 
+To start and use the SOLEIL twins: the [SOLEIL II user guide](src/dt4acc/custom_facility/soleil/README.md).
+This file has the details of the Tango layer.
+
+The transfer line TL2 alone (`src/dt4acc/custom_facility/soleil_tl2/README.md`) and TL2 with the
+ring, the beam handed over (`src/dt4acc/custom_facility/soleil_injection/README.md`: how to run,
+containers, what moves what, what to take care of) are set up the same way.
+
+Turn by turn data: the BPM devices' `XPosDDC`, `YPosDDC` [mm], `DDBufferSize` (turns, shared by all
+BPMs) and the ring simulator's `tbt_*` (`dt4acc.custom_tango.ioc.turn_by_turn`).
+
 ---
 
 ## Architecture Overview
@@ -232,9 +242,20 @@ modes:
   errors_seed_1:
     lattice: errors/SOLEIL_II_seed_1.m
     description: field errors and misalignments, seed 1
+  v3636:
+    lattice: SOLEIL_II_V3636_sym1_SB3_mult10_v001_Nomenclature_close_nosplit.m
+    accelerator_setup: accelerator_setup_v3636.json
+    description: the next lattice version, with its own devices
 ```
 
-A relative `lattice` is found next to the modes file.
+`accelerator_setup` (optional) is the device catalogue that goes with the mode's lattice. It is
+used instead of `DT4ACC_ACCELERATOR_SETUP_FILE`, and `--accelerator-setup-file` is then refused
+with that mode (as `--lattice`): the catalogue must match the mode's lattice. A mode without it
+takes `--accelerator-setup-file` or `DT4ACC_ACCELERATOR_SETUP_FILE`. If it lists other devices,
+register them with the same mode before starting:
+`python -m dt4acc.custom_facility.soleil.register_devices --mode v3636 --register-devices`.
+
+Relative paths are found next to the modes file.
 Quote a mode name that YAML would read as something else (`"on"`, `"off"`,
 `"yes"`, `"1"`); a malformed file is refused at start, with the file and mode named.
 
@@ -242,18 +263,62 @@ Quote a mode name that YAML would read as something else (`"on"`, `"off"`,
 dt4acc_soleil --list-modes                    # the modes, the default marked
 dt4acc_soleil --mode errors_seed_1 --accelerator-setup-file "$CATALOGUE"   # that mode's lattice
 dt4acc_soleil --modes /path/modes.yaml --mode nominal --accelerator-setup-file "$CATALOGUE"
+dt4acc_soleil --mode v3636                    # lattice and catalogue from the mode
 ```
 
 `--mode` and `--lattice` do not go together. Without `--mode` the twin starts
 from `--lattice` (or `DT4ACC_LATTICE_FILE`): there is no default lattice.
-A mode gives the lattice only: the device catalogue matching it is always
-given, with `--accelerator-setup-file` or `DT4ACC_ACCELERATOR_SETUP_FILE`.
+The device catalogue has no default either: the mode's own, else
+`--accelerator-setup-file` or `DT4ACC_ACCELERATOR_SETUP_FILE`.
 The ring simulator device shows what it runs:
 `operation_mode` (empty when started from a lattice file alone) and
 `lattice_file`.
 
 Insertion devices, switched on and off while the twin runs, are not a mode;
 they come with AT's new insertion device interface (#81, #86).
+
+## BPM devices: attributes
+
+As the Libera Brilliance Plus electronics of SOLEIL II, in mm:
+
+| data source | positions | sum | the twin serves |
+|---|---|---|---|
+| SA: slow acquisition (orbit, SOFB) | `XPosSA`, `YPosSA` | `SumSA` | the closed orbit; sum 1 with a closed orbit, else 0 |
+| FA: fast acquisition (FOFB) | `XPosFA`, `YPosFA` | `SumFA` | as SA |
+| DDC: turn by turn (Digital Down Conversion) | `XPosDDC`, `YPosDDC` | `SumDDC` | the latest turn by turn result; sum: the particles still there, turn after turn |
+| TDP: turn by turn (Time Domain Processing) | `XPosTDP`, `YPosTDP` | `SumTDP` | as DDC |
+
+`DDBufferSize`: the turns tracked, for all BPMs. `x` / `y` [m]: the model. The sums are
+not yet scaled to a beam current.
+
+## BPM readings with noise
+
+The BPM devices read the model exactly. To make them read more like real BPMs, switch on
+noise on the ring simulator: a random value (Gaussian) is added to each reading. Off at
+start.
+
+```python
+import tango
+sim = tango.DeviceProxy("simulator/ringsimulator/ringsimulator")
+sim.bpm_noise_sa_sigma = 0.05     # size of the noise [mm]: 50 um (default 0.001)
+sim.bpm_noise_sa_enable = True    # on: every BPM's XPosSA / YPosSA (and FA)
+sim.bpm_noise_tbt_enable = True   # on: XPosDDC / YPosDDC (and TDP) (default 0.01 mm)
+sim.bpm_noise_sa_enable = False   # off: exact again
+```
+
+| attribute of `simulator/ringsimulator/ringsimulator` | what |
+|---|---|
+| `bpm_noise_sa_enable`, `bpm_noise_sa_sigma` | slow and fast acquisition (`XPosSA` / `YPosSA`, `XPosFA` / `YPosFA`): on / off, size [mm] |
+| `bpm_noise_tbt_enable`, `bpm_noise_tbt_sigma` | turn by turn (`XPosDDC` / `YPosDDC`, `XPosTDP` / `YPosTDP`): on / off, size [mm] |
+
+One setting for all BPMs. A change acts at once on the latest readings; after that a BPM
+gets new noise with each new orbit (each heartbeat) or turn by turn result. `x` / `y` (m),
+the sums and the ring simulator's `orbit_x` / `orbit_y` stay exact. The noise works in m;
+the sigma attributes show it in mm. The default sizes are placeholders, not the Libera
+electronics' resolution. The EPICS twins have the same (`noise:bpm:...` PVs). All random
+numbers of a process come from one generator, seeded once (`dt4acc.core.bl.random_numbers`).
+Here each device server is a process of its own: leave `DT4ACC_SEED` unset for the Tango
+twin for now, with it every process would draw the same numbers (todo: a stream per process).
 
 ---
 
@@ -263,7 +328,7 @@ they come with AT's new insertion device interface (#81, #86).
 |---|---|---|
 | `TANGO_HOST` | `localhost:10000` | Tango database host:port |
 | `DT4ACC_LATTICE_FILE` | none (mandatory without `--mode` or `--lattice`) | AT lattice file path |
-| `DT4ACC_ACCELERATOR_SETUP_FILE` | none (mandatory unless `--accelerator-setup-file`, also with `--mode`) | dt4acc device catalogue |
+| `DT4ACC_ACCELERATOR_SETUP_FILE` | none (mandatory unless `--accelerator-setup-file` or a mode with its own `accelerator_setup`) | dt4acc device catalogue |
 | `DT4ACC_TANGO_HOST` | `localhost:10000` | Overrides `--tango-host` |
 | `DT4ACC_TANGO_START_BATCH_SIZE` | `0` (all at once) | Servers started together; `1` for the full SOLEIL II lattice |
 | `DT4ACC_VIEW` | `design` | Command view (`design` or `device`) |

@@ -34,6 +34,7 @@ class Controller(ControllerInterface):
     """Async orchestrator between the backend engine and the EPICS/PVA views.
 
     Responsibilities:
+
     - Build all PVs at startup and hand them to the View
     - Route immediate reads back to the View after each set()
     - Batch and debounce expensive delayed reads (twiss, orbit, tune)

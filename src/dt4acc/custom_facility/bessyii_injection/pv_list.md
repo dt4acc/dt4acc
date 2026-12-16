@@ -72,13 +72,13 @@ TL:survey:uids
 The beam leaving the line, put into the ring at `MSEPEXIT` and tracked turn
 by turn, when a shot is fired (`INJ:trigger`). The settings act at the next shot.
 
-#### Shot
+### Shot
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
 | `INJ:trigger` | write 1 to fire a shot: the line's monitors and the ring's turn by turn data show it (back at 0 once accepted); repeated shots: `dt4acc_bessyii_injection_mockup` | acts | CA + PVA | no |
 
-#### Geometry: the line's reference against the ring's at the septum exit (ring = line + geometry)
+### Geometry: the line's reference against the ring's at the septum exit (ring = line + geometry)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -89,7 +89,7 @@ by turn, when a shot is fired (`INJ:trigger`). The settings act at the next shot
 | `INJ:geometry:delta` | momentum offset (1) | acts | CA + PVA | no |
 | `INJ:geometry:ct` | path length offset (m) | acts | CA + PVA | no |
 
-#### Beam leaving the line (line frame)
+### Beam leaving the line (line frame)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -100,7 +100,7 @@ by turn, when a shot is fired (`INJ:trigger`). The settings act at the next shot
 | `INJ:line_exit:delta` | momentum offset (1) |  | CA + PVA | no |
 | `INJ:line_exit:ct` | path length offset (m) |  | CA + PVA | no |
 
-#### Injected beam at MSEPEXIT (ring frame)
+### Injected beam at MSEPEXIT (ring frame)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -111,7 +111,7 @@ by turn, when a shot is fired (`INJ:trigger`). The settings act at the next shot
 | `INJ:injected:delta` | momentum offset (1) |  | CA + PVA | no |
 | `INJ:injected:ct` | path length offset (m) |  | CA + PVA | no |
 
-#### Tracking in the ring
+### Tracking in the ring
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
@@ -123,7 +123,7 @@ by turn, when a shot is fired (`INJ:trigger`). The settings act at the next shot
 | `INJ:survived` | particles still there after each turn |  | CA + PVA | no |
 | `INJ:count` | shots computed so far (triggers arriving during a shot are merged into one more) |  | CA + PVA | no |
 
-#### Ring BPMs, turn by turn (123)
+### Ring BPMs, turn by turn (123)
 
 | PV | | write | protocol | machine |
 |---|---|---|---|---|
