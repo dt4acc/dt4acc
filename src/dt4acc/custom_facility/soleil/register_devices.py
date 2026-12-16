@@ -64,6 +64,10 @@ def parse_args(argv=None):
 
 
 def main():
+    # one Tango server per cell (ANxx-AR + ANxx-SD), unless DT4ACC_TANGO_SERVER_GROUPING is set
+    from dt4acc.custom_tango.ioc.devices.server_grouping import default_grouping
+
+    default_grouping("cell")
     args = parse_args()
     check_input_files(args)
     display_setup_from_args(args)

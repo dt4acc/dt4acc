@@ -84,6 +84,10 @@ def _soleil_load_managers():
 # ---------------------------------------------------------------------------
 
 def main():
+    # one Tango server per cell (ANxx-AR + ANxx-SD), unless DT4ACC_TANGO_SERVER_GROUPING is set
+    from dt4acc.custom_tango.ioc.devices.server_grouping import default_grouping
+
+    default_grouping("cell")
     from dt4acc.core.bl import handle_lattice
     from dt4acc.custom_facility.model import at_integrated_strength
     from dt4acc.custom_tango.ioc import mexec_client, mexec_config, mexec_server_for_physics_engine

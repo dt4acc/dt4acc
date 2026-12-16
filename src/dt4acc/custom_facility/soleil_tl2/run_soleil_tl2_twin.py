@@ -38,6 +38,10 @@ def _soleil_tl2_load_managers():
 
 
 def main():
+    # one Tango server per cell (ANxx-AR + ANxx-SD), unless DT4ACC_TANGO_SERVER_GROUPING is set
+    from dt4acc.custom_tango.ioc.devices.server_grouping import default_grouping
+
+    default_grouping("cell")
     args = parse_args()
     setup_environment(args)
 
