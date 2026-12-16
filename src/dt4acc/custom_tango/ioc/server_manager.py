@@ -323,8 +323,12 @@ SHUTDOWN_TERMINATE_GRACE_S = 5.0
 SHUTDOWN_KILL_WAIT_S = 2.0
 
 
-class ShutdownRequested(Exception):
-    """Raised in the main thread by the SIGTERM / SIGINT handler."""
+class ShutdownRequested(BaseException):
+    """Raised in the main thread by the SIGTERM / SIGINT handler.
+
+    A BaseException, as KeyboardInterrupt: it must cross the ``except Exception``
+    of the startup (e.g. around ``_connect_to_mexec_service()``), else the signal
+    is lost and, the stop event being set, the next ones are ignored."""
 
 
 def _stop_processes(
