@@ -47,7 +47,11 @@ from pathlib import Path
 
 
 
-from dt4acc.custom_facility.soleil.utils.command_line_interface import display_setup_from_args, parse_args
+from dt4acc.custom_facility.soleil.utils.command_line_interface import (
+    configure_accelerator_setup,
+    display_setup_from_args,
+    parse_args,
+)
 from dt4acc.core.bl import handle_lattice, operation_modes
 from dt4acc.custom_facility.model import at_integrated_strength
 from dt4acc.custom_tango.ioc import mexec_config, mexec_server_for_physics_engine
@@ -86,6 +90,7 @@ def main():
         print(f"ERROR: Lattice file not found: {args.lattice}", file=sys.stderr)
         sys.exit(1)
 
+    configure_accelerator_setup(args)
     print("Starting SOLEIL Digital Twin (all servers)")
     display_setup_from_args(args)
     os.environ["TANGO_HOST"] = args.tango_host

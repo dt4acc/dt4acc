@@ -40,6 +40,17 @@ def test_modes_are_read_and_relative_lattices_found_next_to_the_file(modes_file)
     assert modes.select("errors_seed_1").lattice == modes_file.parent / "errors" / "seed_1.m"
 
 
+def test_a_mode_can_have_its_own_device_catalogue(tmp_path):
+    path = tmp_path / "modes.yaml"
+    path.write_text("modes:\n  a: a.m\n  b: {lattice: b.m, accelerator_setup: b.json}\n"
+                    "  c: {lattice: c.m, accelerator_setup: /data/c.json}\n")
+    modes = load_operation_modes(path)
+    assert modes.select("a").accelerator_setup is None
+    assert modes.select("b").accelerator_setup == tmp_path / "b.json"
+    assert modes.select("c").accelerator_setup == Path("/data/c.json")
+    assert "b.json" in modes.describe().splitlines()[1]
+
+
 def test_no_name_selects_the_default(modes_file):
     assert load_operation_modes(modes_file).select().name == "nominal"
 
@@ -72,6 +83,7 @@ def test_no_name_and_no_default_is_refused(tmp_path):
     ("modes:\n  a: {lattice: ''}\n", "mode 'a': lattice ''"),
     ("modes:\n  a: {lattice: 3}\n", "mode 'a': lattice 3"),
     ("modes:\n  a: {lattice: a.m, description: 3}\n", "description 3"),
+    ("modes:\n  a: {lattice: a.m, accelerator_setup: null}\n", "mode 'a': accelerator_setup None"),
     # names YAML reads as something else than a text: quote them
     ("modes:\n  on: a.m\n", "mode True is not a name: quote it"),
     ("modes:\n  1: a.m\n", "mode 1 is not a name"),

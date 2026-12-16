@@ -1,4 +1,5 @@
 """SOLEIL twin: --mode / --modes / --list-modes (#81)"""
+import os
 from pathlib import Path
 
 import pytest
@@ -63,3 +64,39 @@ def test_list_modes_prints_them_and_exits(modes_file, capsys):
     assert exit_.value.code == 0
     out = capsys.readouterr().out
     assert "nominal (default)" in out and "studies" in out
+
+
+@pytest.fixture
+def catalogue_setting(monkeypatch):
+    """the catalogue given by the environment; everything put back after the test"""
+    from dt4acc.config.data import querries
+
+    monkeypatch.setattr(querries, "_DATA_FILE", Path("/data/environment.json"))
+    monkeypatch.setattr(querries, "_DATA", None)
+    monkeypatch.setenv("DT4ACC_ACCELERATOR_SETUP_FILE", "/data/environment.json")
+    return querries
+
+
+def test_a_modes_catalogue_comes_before_the_environments(catalogue_setting, tmp_path):
+    modes = tmp_path / "modes.yaml"
+    modes.write_text("modes:\n  own: {lattice: a.m, accelerator_setup: own.json}\n  without: b.m\n"
+                     "  missing: {lattice: c.m, accelerator_setup: no_such.json}\n")
+    (tmp_path / "own.json").write_text("[]")
+
+    def configure(mode):
+        return cli.configure_accelerator_setup(cli.parse_args(["--modes", str(modes), "--mode", mode]))
+
+    assert configure("without") == Path("/data/environment.json")
+    with pytest.raises(SystemExit, match="missing: device catalogue not found"):
+        configure("missing")
+    assert os.environ["DT4ACC_ACCELERATOR_SETUP_FILE"] == "/data/environment.json", "nothing changed"
+
+    assert configure("own") == tmp_path / "own.json" == catalogue_setting.get_data_file()
+    assert os.environ["DT4ACC_ACCELERATOR_SETUP_FILE"] == str(tmp_path / "own.json"), "for the server processes"
+
+
+def test_the_transfer_line_has_no_operation_modes():
+    from dt4acc.custom_facility.soleil_tl2.utils.command_line_interface import build_args_parser
+
+    with pytest.raises(SystemExit):
+        build_args_parser().parse_args(["--mode", "nominal"])

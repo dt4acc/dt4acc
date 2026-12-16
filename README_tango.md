@@ -234,9 +234,18 @@ modes:
   errors_seed_1:
     lattice: errors/SOLEIL_II_seed_1.m
     description: field errors and misalignments, seed 1
+  v3636:
+    lattice: SOLEIL_II_V3636_sym1_SB3_mult10_v001_Nomenclature_close_nosplit.m
+    accelerator_setup: accelerator_setup_v3636.json
+    description: the next lattice version, with its own devices
 ```
 
-A relative `lattice` is found next to the modes file.
+`accelerator_setup` (optional) is the device catalogue that goes with the mode's lattice. It is
+used instead of `DT4ACC_ACCELERATOR_SETUP_FILE`; a mode without it uses the twin's catalogue as
+before. If it lists other devices, register them with the same mode before starting:
+`python -m dt4acc.custom_facility.soleil.register_devices --mode v3636 --register-devices`.
+
+Relative paths are found next to the modes file.
 Quote a mode name that YAML would read as something else (`"on"`, `"off"`,
 `"yes"`, `"1"`); a malformed file is refused at start, with the file and mode named.
 

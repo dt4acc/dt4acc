@@ -5,7 +5,11 @@ Starts the mexec service and the tango device
 import os
 
 from dt4acc.custom_facility.soleil.run_soleil_twin import _soleil_load_managers
-from dt4acc.custom_facility.soleil.utils.command_line_interface import display_setup_from_args, parse_args
+from dt4acc.custom_facility.soleil.utils.command_line_interface import (
+    configure_accelerator_setup,
+    display_setup_from_args,
+    parse_args,
+)
 from dt4acc.core.bl import handle_lattice
 from dt4acc.custom_tango.ioc import mexec_server_for_physics_engine
 from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _run_mexec_service
@@ -13,6 +17,7 @@ from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _run_mexec_s
 
 def main():
     args = parse_args()
+    configure_accelerator_setup(args)
     print("Starting SOLEIL twin physics mexec engine")
     display_setup_from_args(args)
     os.environ["TANGO_HOST"] = args.tango_host

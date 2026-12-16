@@ -18,7 +18,8 @@ LOAD_MANAGERS = "dt4acc.custom_facility.soleil_tl2.liasion_translator_setup:load
 
 
 def build_args_parser():
-    parser = soleil_cli.build_args_parser()
+    # the operation modes are the ring's
+    parser = soleil_cli.build_args_parser(operation_modes=False)
     parser.description = "Launch the SOLEIL TL2 digital twin TANGO server"
     parser.add_argument(
         "--twiss-in",
@@ -51,4 +52,3 @@ def setup_environment(args) -> None:
 def display_setup_from_args(args):
     soleil_cli.display_setup_from_args(args)
     print(f"  Beam entering    : {args.twiss_in}")
-    print(f"  Devices          : {os.environ.get('DT4ACC_ACCELERATOR_SETUP_FILE')}")

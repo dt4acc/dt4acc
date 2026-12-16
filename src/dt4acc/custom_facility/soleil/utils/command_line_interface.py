@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from typing import Optional, Tuple
 
+from dt4acc.config.data.querries import configure_data_file, get_data_file
 from dt4acc.core.bl.operation_modes import MODES_FILE_ENV, OperationMode, load_operation_modes
 
 # ---------------------------------------------------------------------------
@@ -21,7 +22,8 @@ DEFAULT_HEARTBEAT_PERIOD_S = 1.0
 # ---------------------------------------------------------------------------
 # CLI: standared arguments
 # ---------------------------------------------------------------------------
-def build_args_parser():
+def build_args_parser(operation_modes: bool = True):
+    """``operation_modes``: with the ring's operation modes (--mode, --modes, --list-modes)"""
     parser = argparse.ArgumentParser(
         description="Launch the SOLEIL digital twin TANGO server"
     )
@@ -32,22 +34,24 @@ def build_args_parser():
         help="Path to the SOLEIL AT lattice .m file "
              f"(default: $DT4ACC_LATTICE_FILE, else {DEFAULT_LATTICE_FILE}); not with --mode",
     )
-    parser.add_argument(
-        "--mode",
-        default=None,
-        help="operation mode of the modes file: its lattice is loaded (to change it, start the twin again)",
-    )
-    parser.add_argument(
-        "--modes",
-        type=Path,
-        default=Path(os.environ.get(MODES_FILE_ENV, DEFAULT_MODES_FILE)),
-        help=f"the operation modes file (default: ${MODES_FILE_ENV}, else {DEFAULT_MODES_FILE})",
-    )
-    parser.add_argument(
-        "--list-modes",
-        action="store_true",
-        help="list the operation modes of the modes file and exit",
-    )
+    if operation_modes:
+        parser.add_argument(
+            "--mode",
+            default=None,
+            help="operation mode of the modes file: its lattice is loaded, and its device catalogue if it "
+                 "names one (to change the mode, start the twin again)",
+        )
+        parser.add_argument(
+            "--modes",
+            type=Path,
+            default=Path(os.environ.get(MODES_FILE_ENV, DEFAULT_MODES_FILE)),
+            help=f"the operation modes file (default: ${MODES_FILE_ENV}, else {DEFAULT_MODES_FILE})",
+        )
+        parser.add_argument(
+            "--list-modes",
+            action="store_true",
+            help="list the operation modes of the modes file and exit",
+        )
     parser.add_argument(
         "--tango-host",
         default=os.environ.get("DT4ACC_TANGO_HOST", "localhost:10000"),
@@ -109,6 +113,21 @@ def resolve_lattice(args) -> Tuple[Path, Optional[OperationMode]]:
     return Path(os.environ.get("DT4ACC_LATTICE_FILE", DEFAULT_LATTICE_FILE)), None
 
 
+def configure_accelerator_setup(args) -> Path:
+    """the device catalogue to use, for this process and those it starts: the operation
+    mode's, which goes with its lattice and so comes before $DT4ACC_ACCELERATOR_SETUP_FILE;
+    a mode without one, or no mode: as before modes existed. Call it before the catalogue
+    is read"""
+    mode = args.operation_mode
+    if mode is not None and mode.accelerator_setup is not None:
+        setup_file = mode.accelerator_setup.resolve()
+        if not setup_file.exists():
+            raise SystemExit(f"ERROR: operation mode {mode.name}: device catalogue not found: {setup_file}")
+        os.environ["DT4ACC_ACCELERATOR_SETUP_FILE"] = str(setup_file)
+        configure_data_file(setup_file)
+    return get_data_file()
+
+
 def standard_setup_from_environment():
     """
     Should be run at the very beginning of script or process
@@ -122,6 +141,7 @@ def display_setup_from_args(args):
     if mode is not None:
         print(f"  Operation mode   : {mode.name} ({args.modes})")
     print(f"  Lattice          : {args.lattice}")
+    print(f"  Device catalogue : {get_data_file()}")
     print(f"  TANGO            : {args.tango_host}")
     print(f"  Recalc period    : {args.heartbeat_period}s (no lattice changes)")
     print(f"  MexecPort        : {args.port}")
