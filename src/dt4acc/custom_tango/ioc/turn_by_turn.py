@@ -12,13 +12,19 @@ at the ring's BPMs. Here it is spread over the twin's processes:
 * ring simulator device (``simulator/ringsimulator/ringsimulator``): the
   settings and the summary, attributes ``tbt_offset`` (``x, px, y, py,
   delta, ct``, as ``COORDINATES``), ``tbt_n_turns``, ``tbt_start``,
-  ``tbt_survived``, ``tbt_bpm_ids``, ``tbt_count``; command
-  ``TurnByTurnAt(<bpm lattice id>)``
+  ``tbt_survived``, ``tbt_bpm_ids``, ``tbt_count``; commands
+  ``TurnByTurnAt(<bpm lattice id>)`` (x, y and the particles there, turn after
+  turn), ``Inject(<start state>)``
+* on demand (``mexec_config.TBT_ON_DEMAND``, an injection twin's ring): the
+  data are tracked only for a shot, ``Inject``: the injected beam from its
+  start state, against the closed orbit as it is at the shot. As at the
+  machine, where the turn by turn buffers are triggered by the injection
 * BPM devices: one BPM, as the Libera Brilliance Plus electronics' Tango
-  devices at SOLEIL (names as SOLEIL's MML reads them): ``XPosDD`` /
-  ``ZPosDD`` turn by turn, ``XPosSA`` / ``ZPosSA`` slow acquisition (the
-  closed orbit), all in mm; ``DDBufferSize``: the turns (shared by all BPMs
-  of the twin: they see the same beam)
+  devices of SOLEIL II: ``XPosDDC`` / ``YPosDDC`` (and ``XPosTDP`` /
+  ``YPosTDP``, the same) turn by turn, ``XPosSA`` / ``YPosSA`` (and FA) slow
+  acquisition (the closed orbit), all in mm; ``SumDDC`` / ``SumTDP``: the
+  particles still there; ``DDBufferSize``: the turns (shared by all BPMs of
+  the twin: they see the same beam)
 
 Todo: revisit the conversion of the BPM data (m -> mm by a fixed factor,
       ``M2MM``, as the EPICS twins' ``bpm_pvs.M2MM``): use translation
@@ -60,6 +66,17 @@ def ring_bpm_ids(backend: "SimulatorBackend") -> List[str]:
         in_db = set()
     ids = [uid for uid in backend.get_element_uids()[: len(backend.acc.acc)] if uid in in_db]
     return ids or ring_monitors(backend)
+
+
+def _particles(values: Sequence[float]) -> np.ndarray:
+    """(n, 6): one particle or several, one after the other (``COORDINATES`` each), finite"""
+    values = np.asarray([float(v) for v in values], dtype=float)
+    n = len(COORDINATES)
+    if len(values) == 0 or len(values) % n:
+        raise ValueError(f"Inject: expected {n} values per particle ({', '.join(COORDINATES)}), got {len(values)}")
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Inject: values must be finite (particles lost before: leave them out)")
+    return values.reshape(-1, n)
 
 
 class TurnByTurnService:
@@ -105,13 +122,31 @@ class TurnByTurnService:
             survived=list(r.survived[:, -1]) if r else [],
         )
 
+    def inject(self, start: Sequence[float], n_turns: int) -> Dict:
+        """a shot: tracks ``start`` (absolute, ``COORDINATES``) now, against the closed orbit
+        as it is now (offset = start - closed orbit); a new result every shot. ``start``:
+        one particle or several, one after the other (a bunch: offset of its centroid)"""
+        particles = _particles(start)
+        with self._lock:
+            centre = particles.mean(axis=0)
+            offset = centre - self.tbt.closed_orbit()
+            for name, value in zip(COORDINATES, offset):
+                self.tbt.set_offset(name, value)
+            self.tbt.n_turns = n_turns
+            self._result = self.tbt.compute(spread=particles - centre if len(particles) > 1 else None)
+            self.generation += 1
+            logger.info("turn by turn: shot, %d turns tracked, generation %d", self._result.n_turns, self.generation)
+            return self.summary()
+
     def at(self, bpm_id: str) -> List[float]:
-        """the latest result at one BPM: x then y, turn after turn [m]; empty before the first result"""
+        """the latest result at one BPM, turn after turn: x [m], then y [m], then the
+        particles still there (the sum signal); empty before the first result"""
         r = self._result
         if r is None:
             return []
         x, y = r.at(bpm_id)
-        return list(np.concatenate([x, y]))
+        survived = r.survived[:, r.monitors.index(bpm_id)]
+        return list(np.concatenate([x, y, survived]))
 
 
 class TurnByTurnFollower:
@@ -122,20 +157,34 @@ class TurnByTurnFollower:
     long; ``on_new(summary)`` is called when there is a new result.
     ``proxy`` returns the physics engine's ``SyncMexecProxy`` (None while
     not connected).
+
+    ``on_demand``: tracked only for a shot (:meth:`inject`); requests and
+    settings changes do not track, the settings act at the next shot.
     """
 
-    def __init__(self, proxy: Callable[[], object], on_new: Callable[[Dict], None]):
+    def __init__(self, proxy: Callable[[], object], on_new: Callable[[Dict], None], on_demand: bool = False):
         self._proxy = proxy
         self._on_new = on_new
+        self.on_demand = on_demand
         self.offset = list(DEFAULT_OFFSET)
         self.n_turns = DEFAULT_TURNS
         self.summary: Dict = {}
         self.count = 0
         self._configure = True
+        self._shot = None
         self._wake = threading.Event()
         threading.Thread(target=self._loop, daemon=True, name="turn-by-turn").start()
 
     def request(self) -> None:
+        """track again if the lattice or the settings changed; on demand: nothing"""
+        if not self.on_demand:
+            self._wake.set()
+
+    def inject(self, start: Sequence[float]) -> None:
+        """a shot: track ``start`` (absolute, ``COORDINATES``; one particle or several,
+        one after the other) for ``n_turns``; shots that arrive while one is tracked are
+        merged into the next"""
+        self._shot = [float(v) for v in _particles(start).ravel()]
         self._wake.set()
 
     def set_offset(self, values: Sequence[float]) -> None:
@@ -165,13 +214,22 @@ class TurnByTurnFollower:
             self._wake.wait()
             self._wake.clear()
             proxy = self._proxy()
+            shot, self._shot = self._shot, None
             if proxy is None:
+                if shot is not None:
+                    logger.warning("turn by turn: no physics engine yet, shot dropped")
                 continue
             try:
-                if self._configure:
-                    self._configure = False
-                    proxy.sync_tbt_configure(self.offset, self.n_turns)
-                summary = proxy.sync_tbt_update()
+                if shot is not None:
+                    summary = proxy.sync_tbt_inject(shot, self.n_turns)
+                    self.offset = list(summary.get("offset", self.offset))
+                elif self.on_demand:
+                    continue
+                else:
+                    if self._configure:
+                        self._configure = False
+                        proxy.sync_tbt_configure(self.offset, self.n_turns)
+                    summary = proxy.sync_tbt_update()
             except Exception as exc:
                 logger.warning("turn by turn: %s", exc)
                 continue

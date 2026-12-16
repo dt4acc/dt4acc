@@ -9,7 +9,7 @@ systems only publish it:
 * **EPICS**: the ``TBT:...`` PVs and ``<bpm>:signal:tbt:X`` / ``Y``
   (:mod:`dt4acc.custom_epics.ioc.turn_by_turn`) — BESSY II and MLS
 * **Tango**: the ring simulator's ``tbt_*`` attributes and the BPM
-  devices' ``XPosDD`` / ``ZPosDD``
+  devices' ``XPosDDC`` / ``YPosDDC``
   (:mod:`dt4acc.custom_tango.ioc.turn_by_turn`) — SOLEIL
 
 A kicked beam
