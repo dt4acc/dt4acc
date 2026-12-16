@@ -240,9 +240,20 @@ modes:
   errors_seed_1:
     lattice: errors/SOLEIL_II_seed_1.m
     description: field errors and misalignments, seed 1
+  v3636:
+    lattice: SOLEIL_II_V3636_sym1_SB3_mult10_v001_Nomenclature_close_nosplit.m
+    accelerator_setup: accelerator_setup_v3636.json
+    description: the next lattice version, with its own devices
 ```
 
-A relative `lattice` is found next to the modes file.
+`accelerator_setup` (optional) is the device catalogue that goes with the mode's lattice. It is
+used instead of `DT4ACC_ACCELERATOR_SETUP_FILE`, and `--accelerator-setup-file` is then refused
+with that mode (as `--lattice`): the catalogue must match the mode's lattice. A mode without it
+takes `--accelerator-setup-file` or `DT4ACC_ACCELERATOR_SETUP_FILE`. If it lists other devices,
+register them with the same mode before starting:
+`python -m dt4acc.custom_facility.soleil.register_devices --mode v3636 --register-devices`.
+
+Relative paths are found next to the modes file.
 Quote a mode name that YAML would read as something else (`"on"`, `"off"`,
 `"yes"`, `"1"`); a malformed file is refused at start, with the file and mode named.
 
@@ -250,12 +261,13 @@ Quote a mode name that YAML would read as something else (`"on"`, `"off"`,
 dt4acc_soleil --list-modes                    # the modes, the default marked
 dt4acc_soleil --mode errors_seed_1 --accelerator-setup-file "$CATALOGUE"   # that mode's lattice
 dt4acc_soleil --modes /path/modes.yaml --mode nominal --accelerator-setup-file "$CATALOGUE"
+dt4acc_soleil --mode v3636                    # lattice and catalogue from the mode
 ```
 
 `--mode` and `--lattice` do not go together. Without `--mode` the twin starts
 from `--lattice` (or `DT4ACC_LATTICE_FILE`): there is no default lattice.
-A mode gives the lattice only: the device catalogue matching it is always
-given, with `--accelerator-setup-file` or `DT4ACC_ACCELERATOR_SETUP_FILE`.
+The device catalogue has no default either: the mode's own, else
+`--accelerator-setup-file` or `DT4ACC_ACCELERATOR_SETUP_FILE`.
 The ring simulator device shows what it runs:
 `operation_mode` (empty when started from a lattice file alone) and
 `lattice_file`.
@@ -314,7 +326,7 @@ twin for now, with it every process would draw the same numbers (todo: a stream 
 |---|---|---|
 | `TANGO_HOST` | `localhost:10000` | Tango database host:port |
 | `DT4ACC_LATTICE_FILE` | none (mandatory without `--mode` or `--lattice`) | AT lattice file path |
-| `DT4ACC_ACCELERATOR_SETUP_FILE` | none (mandatory unless `--accelerator-setup-file`, also with `--mode`) | dt4acc device catalogue |
+| `DT4ACC_ACCELERATOR_SETUP_FILE` | none (mandatory unless `--accelerator-setup-file` or a mode with its own `accelerator_setup`) | dt4acc device catalogue |
 | `DT4ACC_TANGO_HOST` | `localhost:10000` | Overrides `--tango-host` |
 | `DT4ACC_VIEW` | `design` | Command view (`design` or `device`) |
 | `DT4ACC_OPERATION_MODES` | `~/Documents/dt4acc_config_data/operation_modes.yaml` | Operation modes file (`--modes`) |

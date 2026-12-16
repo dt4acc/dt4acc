@@ -54,7 +54,7 @@ def require_data_file() -> Path:
     if _DATA_FILE is None:
         raise RuntimeError(
             "No dt4acc accelerator setup file configured: set "
-            f"{ACCELERATOR_SETUP_ENV} or pass --accelerator-setup-file "
+            f"{ACCELERATOR_SETUP_ENV} or use --accelerator-setup-file "
             "(the device catalogue matching the lattice)"
         )
     return _DATA_FILE

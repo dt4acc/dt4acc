@@ -53,7 +53,8 @@ def export_present_devices(trls: Sequence[str], filename: str) -> None:
 def parse_args(argv=None):
     """the twin's arguments plus this script's; the lattice and the catalogue are
     found as the twin finds them: --mode, --lattice or $DT4ACC_LATTICE_FILE, and
-    --accelerator-setup-file or $DT4ACC_ACCELERATOR_SETUP_FILE"""
+    --accelerator-setup-file, the mode's own catalogue or $DT4ACC_ACCELERATOR_SETUP_FILE.
+    Register with the mode the twin runs in: a mode can have a device catalogue of its own"""
     arg_parser = build_args_parser()
     arg_parser.add_argument("--register-devices", action="store_true")
     arg_parser.add_argument("--export-present-devices", default="")

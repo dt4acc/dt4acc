@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from typing import Optional, Tuple
 
+from dt4acc.config.data.querries import get_data_file
 from dt4acc.core.bl.operation_modes import MODES_FILE_ENV, OperationMode, load_operation_modes
 
 # ---------------------------------------------------------------------------
@@ -12,7 +13,8 @@ from dt4acc.core.bl.operation_modes import MODES_FILE_ENV, OperationMode, load_o
 # package's lattices["<STEM>.m"] and
 # configurations["dt4acc/<STEM>_dt4acc_tango_pc-family.json"]), so both are
 # given explicitly: the lattice by --mode, --lattice or $DT4ACC_LATTICE_FILE,
-# the catalogue by --accelerator-setup-file or $DT4ACC_ACCELERATOR_SETUP_FILE.
+# the catalogue by --accelerator-setup-file, the operation mode (when it names
+# one) or $DT4ACC_ACCELERATOR_SETUP_FILE.
 # ---------------------------------------------------------------------------
 LATTICE_ENV = "DT4ACC_LATTICE_FILE"
 ACCELERATOR_SETUP_ENV = "DT4ACC_ACCELERATOR_SETUP_FILE"
@@ -28,7 +30,8 @@ DEFAULT_HEARTBEAT_PERIOD_S = 1.0
 # ---------------------------------------------------------------------------
 # CLI: standared arguments
 # ---------------------------------------------------------------------------
-def build_args_parser():
+def build_args_parser(operation_modes: bool = True):
+    """``operation_modes``: with the ring's operation modes (--mode, --modes, --list-modes)"""
     parser = argparse.ArgumentParser(
         description="Launch the SOLEIL digital twin TANGO server"
     )
@@ -43,25 +46,28 @@ def build_args_parser():
         "--accelerator-setup-file",
         type=Path,
         default=None,
-        help="Path to the dt4acc device catalogue (accelerator_setup JSON) matching the lattice,"
-             f" with or without --mode. Mandatory, unless {ACCELERATOR_SETUP_ENV} is set",
+        help="Path to the dt4acc device catalogue (accelerator_setup JSON) matching the lattice."
+             " Mandatory, unless the operation mode names its own (then not with --mode)"
+             f" or {ACCELERATOR_SETUP_ENV} is set",
     )
-    parser.add_argument(
-        "--mode",
-        default=None,
-        help="operation mode of the modes file: its lattice is loaded (to change it, start the twin again)",
-    )
-    parser.add_argument(
-        "--modes",
-        type=Path,
-        default=Path(os.environ.get(MODES_FILE_ENV, DEFAULT_MODES_FILE)),
-        help=f"the operation modes file (default: ${MODES_FILE_ENV}, else {DEFAULT_MODES_FILE})",
-    )
-    parser.add_argument(
-        "--list-modes",
-        action="store_true",
-        help="list the operation modes of the modes file and exit",
-    )
+    if operation_modes:
+        parser.add_argument(
+            "--mode",
+            default=None,
+            help="operation mode of the modes file: its lattice is loaded, and its device catalogue if it "
+                 "names one (to change the mode, start the twin again)",
+        )
+        parser.add_argument(
+            "--modes",
+            type=Path,
+            default=Path(os.environ.get(MODES_FILE_ENV, DEFAULT_MODES_FILE)),
+            help=f"the operation modes file (default: ${MODES_FILE_ENV}, else {DEFAULT_MODES_FILE})",
+        )
+        parser.add_argument(
+            "--list-modes",
+            action="store_true",
+            help="list the operation modes of the modes file and exit",
+        )
     parser.add_argument(
         "--tango-host",
         default=os.environ.get("DT4ACC_TANGO_HOST") or os.environ.get("TANGO_HOST") or "localhost:10000",
@@ -122,7 +128,7 @@ def resolve_lattice(args) -> Tuple[Path, Optional[OperationMode]]:
     With ``--mode`` the mode's lattice, else ``--lattice`` or ``$DT4ACC_LATTICE_FILE``;
     no default.
     """
-    if args.mode is not None:
+    if getattr(args, "mode", None) is not None:
         if args.lattice is not None:
             raise ValueError("give either --mode or --lattice, not both")
         mode = load_operation_modes(args.modes).select(args.mode)
@@ -135,15 +141,29 @@ def resolve_lattice(args) -> Tuple[Path, Optional[OperationMode]]:
 
 
 def resolve_accelerator_setup(args) -> Path:
-    """the device catalogue: ``--accelerator-setup-file`` or ``$DT4ACC_ACCELERATOR_SETUP_FILE``;
-    no default, and an operation mode does not give it"""
+    """the device catalogue, no default: ``--accelerator-setup-file``, else the operation
+    mode's own (``accelerator_setup`` in the modes file), else
+    ``$DT4ACC_ACCELERATOR_SETUP_FILE``.
+
+    A mode that names its catalogue together with ``--accelerator-setup-file`` is
+    refused, as ``--mode`` with ``--lattice``: the catalogue must match the mode's
+    lattice. Call it after :func:`resolve_lattice` (``args.operation_mode``)."""
+    mode = getattr(args, "operation_mode", None)
+    mode_setup = mode.accelerator_setup if mode is not None else None
     if args.accelerator_setup_file is not None:
+        if mode_setup is not None:
+            raise ValueError(
+                f"operation mode {mode.name} has its own device catalogue ({mode_setup}):"
+                " give either --mode or --accelerator-setup-file, not both"
+            )
         return args.accelerator_setup_file
+    if mode_setup is not None:
+        return mode_setup
     if os.environ.get(ACCELERATOR_SETUP_ENV):
         return Path(os.environ[ACCELERATOR_SETUP_ENV])
     raise ValueError(
-        f"no device catalogue: give --accelerator-setup-file or set {ACCELERATOR_SETUP_ENV}"
-        " (the dt4acc accelerator_setup JSON matching the lattice)"
+        f"no device catalogue: use --accelerator-setup-file, an operation mode that names one,"
+        f" or set {ACCELERATOR_SETUP_ENV} (the dt4acc accelerator_setup JSON matching the lattice)"
     )
 
 
@@ -197,8 +217,9 @@ def display_setup_from_args(args):
     if mode is not None:
         print(f"  Operation mode   : {mode.name} ({args.modes})")
     print(f"  Lattice          : {args.lattice}")
-    print(f"  Accelerator setup: {args.accelerator_setup_file}")
-    print(f"  TANGO           : {args.tango_host}")
+    # the TL2 twin shares this display: its catalogue is configured, not an argument
+    print(f"  Device catalogue : {getattr(args, 'accelerator_setup_file', None) or get_data_file()}")
+    print(f"  TANGO            : {args.tango_host}")
     print(f"  Recalc period    : {args.heartbeat_period}s (no lattice changes)")
     print(f"  MexecPort        : {args.port}")
     print(f"  View             : {args.view}")

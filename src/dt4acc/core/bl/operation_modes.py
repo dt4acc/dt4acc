@@ -15,8 +15,11 @@ The modes are listed in a YAML (or JSON) file, kept with the facility's data::
       low_chroma:
         lattice: ring_low_chroma.m
         description: chromaticity lowered for the studies
+        accelerator_setup: devices_low_chroma.json
 
-A relative ``lattice`` is found next to the modes file.
+``accelerator_setup`` (optional): the device catalogue that goes with the mode's
+lattice, for lattices whose elements or devices differ. Relative paths are found
+next to the modes file.
 
 Environment variables:
 
@@ -40,6 +43,8 @@ class OperationMode:
     name: str
     lattice: Path
     description: str = ""
+    #: the device catalogue matching the lattice; None: the twin's, as without a mode
+    accelerator_setup: Optional[Path] = None
 
 
 @dataclass(frozen=True)
@@ -69,7 +74,8 @@ class OperationModes:
         for mode in self.modes.values():
             mark = " (default)" if mode.name == self.default else ""
             text = f": {mode.description}" if mode.description else ""
-            lines.append(f"{mode.name}{mark}{text} [{mode.lattice}]")
+            files = ", ".join(str(f) for f in (mode.lattice, mode.accelerator_setup) if f is not None)
+            lines.append(f"{mode.name}{mark}{text} [{files}]")
         return "\n".join(lines)
 
 
@@ -81,6 +87,14 @@ def _name(value, path: Path, what: str) -> str:
             f"{path}: {what} {value!r} is not a name: quote it in the file (e.g. \"on\": or \"1\":)"
         )
     return value
+
+
+def _file(value, path: Path, what: str) -> Path:
+    """a file named in the modes file; a relative one is found next to it"""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{path}: {what} {value!r} is not a file name")
+    # an absolute path stays as it is
+    return path.parent / Path(value).expanduser()
 
 
 def load_operation_modes(path: Path) -> OperationModes:
@@ -102,17 +116,16 @@ def load_operation_modes(path: Path) -> OperationModes:
             entry = {"lattice": entry}
         if not isinstance(entry, dict) or "lattice" not in entry:
             raise ValueError(f"{path}: mode {name!r} has no lattice")
-        if not isinstance(entry["lattice"], str) or not entry["lattice"].strip():
-            raise ValueError(f"{path}: mode {name!r}: lattice {entry['lattice']!r} is not a file name")
+        lattice = _file(entry["lattice"], path, f"mode {name!r}: lattice")
+        accelerator_setup = None
+        if "accelerator_setup" in entry:
+            accelerator_setup = _file(entry["accelerator_setup"], path, f"mode {name!r}: accelerator_setup")
         description = entry.get("description")
         if description is None:
             description = ""
         elif not isinstance(description, str):
             raise ValueError(f"{path}: mode {name!r}: description {description!r} is not a text")
-        lattice = Path(entry["lattice"]).expanduser()
-        if not lattice.is_absolute():
-            lattice = path.parent / lattice
-        modes[name] = OperationMode(name, lattice, description)
+        modes[name] = OperationMode(name, lattice, description, accelerator_setup)
 
     default = data.get("default")
     if default is not None:

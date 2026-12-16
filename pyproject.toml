@@ -79,7 +79,9 @@ kit = [
 ]
 test = [
     "pytest",
-    "pytest-asyncio"
+    "pytest-asyncio",
+    # a Tango database for the tests, in memory
+    "pytango-db"
 ]
 [project.scripts]
 dt4acc_bessyii = "dt4acc.custom_facility.bessyii.run_bessyii_twin:run"

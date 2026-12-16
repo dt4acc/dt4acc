@@ -1,6 +1,21 @@
 # dt4acc TANGO Integration Tests
 
-## Prerequisites
+## Without a running twin
+
+`test_twin_with_test_database.py` starts a small twin of its own (SOLEIL's registration and
+launcher with a small ring) on a Tango database made for the test by
+[pytango-db](https://pypi.org/project/pytango-db/): in memory, on a free port. No Tango
+installation, no `TANGO_HOST` and no facility files are needed; it takes about 15 s.
+
+```bash
+pip install -e ".[tango,test]"
+pytest -v tests/tango_tests/test_twin_with_test_database.py
+```
+
+The tests use Tango from a process of their own (`Client`): `test_turn_by_turn.py` and
+`test_soleil_tl2.py` run a Tango server inside pytest's process, where Tango cannot be used again.
+
+## Prerequisites of the other integration tests
 
 - TANGO server running (`python server_manager.py`)
 - `TANGO_HOST` set (e.g. `export TANGO_HOST=localhost:10000`)

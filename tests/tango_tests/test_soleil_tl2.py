@@ -6,6 +6,7 @@ uses (utils/command_line_interface), skipped without them.
 import asyncio
 import collections
 import json
+from types import SimpleNamespace
 
 import at
 import numpy as np
@@ -207,17 +208,28 @@ def test_magnet_device_readback_conversion_is_known(controlled, managers):
 
 
 def test_supply_follows_the_lattice_where_enabled(monkeypatch):
-    """a supply device reads its value from the lattice, only if the twin enables it"""
-    from tango.test_context import DeviceTestContext
+    """a supply device reads its value from the lattice, only if the twin enables it
 
+    Without a Tango server: one process can run only one, and test_turn_by_turn.py does"""
     from dt4acc.custom_tango.ioc import single_server
+    from dt4acc.custom_tango.ioc.devices import power_converter_device
     from dt4acc.custom_tango.ioc.devices.power_converter_device import PowerConverterDevice
 
+    setpoints = []  # what clients see as the last written value
+    monkeypatch.setattr(power_converter_device, "sync_write_value", lambda device, name, value: setpoints.append((name, value)))
     lattice = {"value": 1.5}
     monkeypatch.setattr(single_server, "read_device_value", lambda device, prop: lattice["value"])
-    with DeviceTestContext(PowerConverterDevice, device_name="test/pc/1", process=False) as supply:
-        assert supply.current_set == 1.5, "as at start, from the lattice"
-        lattice["value"] = 2.0  # e.g. a write to its magnet
-        assert supply.current_set == 1.5 and supply.current_readback == 1.5, "not enabled: the value last set"
-        monkeypatch.setattr(single_server, "_supply_readback", True)
-        assert supply.current_set == 2.0 and supply.current_readback == 2.0
+    monkeypatch.setattr(single_server, "_supply_readback", False)
+    supply = SimpleNamespace(pc_name="test/pc/1")
+    supply._current = supply._current_rb = PowerConverterDevice._peek_initial_current(supply)
+    assert supply._current == 1.5, "as at start, from the lattice"
+
+    def read():
+        PowerConverterDevice._follow_lattice(supply)  # what reading current_set / current_readback does first
+        return supply._current, supply._current_rb
+
+    lattice["value"] = 2.0  # e.g. a write to its magnet
+    assert read() == (1.5, 1.5), "not enabled: the value last set"
+    monkeypatch.setattr(single_server, "_supply_readback", True)
+    assert read() == (2.0, 2.0)
+    assert setpoints == [("current_set", 2.0)]
