@@ -2,6 +2,7 @@ import math
 from dataclasses import dataclass
 from typing import Dict, Iterable, Sequence
 
+# softioc.builder is imported first by the package (ioc/__init__.py)
 from softioc.pythonSoftIoc import RecordWrapper
 import numpy as np
 

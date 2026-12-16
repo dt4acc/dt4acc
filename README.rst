@@ -102,6 +102,11 @@ Typical workflow:
 Further Documentation
 ---------------------
 
+The documentation: user guides of the facility twins, how-tos and the API
+reference of dt4acc and dt4acc-lib:
+
+- https://dt4acc.github.io/dt4acc/
+
 Start, use and test the BESSY II twin:
 
 - `BESSY II user guide <src/dt4acc/custom_facility/bessyii/README.md>`__

@@ -5,11 +5,8 @@ from typing import Sequence
 @dataclass
 class TwissParameters:
     """
-    Todo:
-        the phase advance has different abbreviations
-        mu / nu
-
-        should it be
+    Twiss parameters at one position: ``beta``, ``alpha`` and the phase
+    advance ``nu`` (the literature also uses ``mu`` for the same quantity).
     """
     beta: float
     alpha: float

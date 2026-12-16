@@ -25,7 +25,8 @@ commits (see *Pull requests in review*). `lib` is dt4acc-lib.
 | # | Item | Source | Status | PR / commit | Issue |
 |---|---|---|---|---|---|
 | 1 | Machine complex: BESSY II transfer line + storage ring, tracking from the line into the ring | PDF, minutes | done (BESSY II) | dt4acc#66 `d2d4b55`, #67 `0fd645a`, #68 `85b81a9`; lib#32 `0b370bb`, lib#33 `29bd38d` | |
-| 1s | the same for SOLEIL | minutes | open | | #72 |
+| 1s | the same for SOLEIL | minutes | partial: TL2 and injection twins; open: the injection geometry (a placeholder) | dt4acc#93 | #72 |
+| 1h | hand-over from the line to the ring as a core component, reviewed together with how the ring is organised; now one per facility: `bessyii_injection/handover.py` (EPICS), `soleil_injection/handover.py` (Tango) | review of dt4acc#93 | open | todo in `soleil_injection/handover.py` | |
 | 1g | guide: setting up the complex for another facility | minutes | open | | #73 |
 | 1a | single machines next to the whole complex | minutes | done | `dt4acc_bessyii`, `dt4acc_bessytl`, `dt4acc_bessyii_injection` (dt4acc#67 `0fd645a`) | |
 | 1b | injection line to booster, booster | minutes (optional) | open | | #74 |

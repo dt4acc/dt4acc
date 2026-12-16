@@ -173,7 +173,10 @@ class Controller(ControllerInterface):
         if not rcmds:
             return
 
-        t_rcmds = tuple(set(rcmds))
+        # duplicates dropped, the order kept: the twins list the orbit
+        # ("track") before the optics ("twiss"), whose tunes count
+        # TUNEZR:count up last, when this step's results are all out
+        t_rcmds = tuple(dict.fromkeys(rcmds))
         logger.debug("%s: executing delayed reads %s", self.name, t_rcmds)
 
         try:
