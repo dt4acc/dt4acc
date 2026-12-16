@@ -11,6 +11,10 @@ from dt4acc.custom_facility.soleil_tl2.utils.command_line_interface import (
 
 
 def main():
+    # one Tango server per cell (ANxx-AR + ANxx-SD), unless DT4ACC_TANGO_SERVER_GROUPING is set
+    from dt4acc.custom_tango.ioc.devices.server_grouping import default_grouping
+
+    default_grouping("cell")
     arg_parser = build_args_parser()
     arg_parser.add_argument("--register-devices", action="store_true")
     arg_parser.add_argument("--export-present-devices", default="")

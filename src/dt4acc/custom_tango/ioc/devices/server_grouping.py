@@ -5,13 +5,19 @@ that imports dt4acc, Tango and numpy and connects to the MexecService: the
 fewer servers, the faster and lighter the twin starts. Devices are
 therefore grouped (DT4ACC_TANGO_SERVER_GROUPING):
 
-- ``cell`` (the default): one server per cell, the part of the domain
-  before its first ``-``: an arc and its straight section, e.g. all the
-  devices of AN01-AR and AN01-SD in the server ``DT4ACCTwin/AN01``. A
-  domain without ``-`` is a cell of its own;
+- ``family`` (the default): one server per domain and family, e.g.
+  ``AN01-AR/EM-COR`` (the grouping and the server names before);
 - ``domain``: one server per domain, e.g. ``DT4ACCTwin/AN01-AR``;
-- ``family``: one server per domain and family, e.g. ``AN01-AR/EM-COR``
-  (the grouping and the server names before).
+- ``cell``: one server per cell, the part of the domain before its first
+  ``-``: an arc and its straight section, e.g. all the devices of AN01-AR
+  and AN01-SD in the server ``DT4ACCTwin/AN01``. A domain without ``-`` is
+  a cell of its own.
+
+``cell`` fits SOLEIL's names (``ANxx-AR``, ``ANxx-SD``): the SOLEIL twins
+make it their default (:func:`default_grouping`). Elsewhere the part before
+the ``-`` can name the whole machine (MAX IV R1: ``R1-1``, ``R1-101``, ...),
+which would put every device in one server: a facility opts in once its
+domain names fit.
 
 As Tango names servers ``executable/instance``, the twin's servers share
 the executable name ``DT4ACCTwin`` and the cell or domain is the instance.
@@ -44,18 +50,30 @@ from dt4acc_lib.model.utils.tango_resource_locator import TangoResourceLocator
 
 SERVER_GROUPING_ENV = "DT4ACC_TANGO_SERVER_GROUPING"
 GROUPINGS = ("cell", "domain", "family")
-DEFAULT_GROUPING = "cell"
+DEFAULT_GROUPING = "family"
 #: the executable name of the twin's servers (cell and domain groupings)
 SERVER_NAME = "DT4ACCTwin"
 #: domains whose devices keep a server per family
 SEPARATE_DOMAINS = ("simulator",)
 
 
-def server_grouping() -> str:
-    value = os.environ.get(SERVER_GROUPING_ENV, DEFAULT_GROUPING).strip().lower() or DEFAULT_GROUPING
+def _checked(value: str) -> str:
     if value not in GROUPINGS:
         raise ValueError(f"{SERVER_GROUPING_ENV} must be one of {GROUPINGS}, not {value!r}")
     return value
+
+
+def server_grouping() -> str:
+    return _checked(os.environ.get(SERVER_GROUPING_ENV, DEFAULT_GROUPING).strip().lower() or DEFAULT_GROUPING)
+
+
+def default_grouping(grouping: str) -> str:
+    """A facility's default grouping, unless DT4ACC_TANGO_SERVER_GROUPING is set:
+    exported, so that the registration, the device check and the spawned server
+    processes all use it. Call it before any device is registered or served.
+    Returns the grouping in use."""
+    os.environ.setdefault(SERVER_GROUPING_ENV, _checked(grouping))
+    return server_grouping()
 
 
 def server_for(device_name: str) -> tuple[str, str]:

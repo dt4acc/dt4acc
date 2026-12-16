@@ -1,4 +1,5 @@
-"""Tango devices are grouped in one server per cell by default (server_grouping)."""
+"""Tango devices per server process (server_grouping): per family by default, per cell
+for the SOLEIL twins."""
 import collections
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,15 +12,32 @@ from dt4acc.custom_tango.ioc.devices import server_grouping, tango_device_setup 
 from dt4acc.custom_tango.ioc.devices.server_grouping import SERVER_GROUPING_ENV, server_for  # noqa: E402
 
 
-def test_cell_grouping_is_the_default(monkeypatch):
+def test_family_grouping_is_the_default(monkeypatch):
+    """other facilities keep a server per family: MAX IV R1's domains all start with R1-"""
     monkeypatch.delenv(SERVER_GROUPING_ENV, raising=False)
+    assert server_for("R1-101/DIA/BPM-01") == ("R1-101", "DIA")
+    assert server_for("R1-1/MAG/CRDIP-01") == ("R1-1", "MAG")
+
+
+def test_soleil_twins_default_to_cell_unless_set(monkeypatch):
+    monkeypatch.delenv(SERVER_GROUPING_ENV, raising=False)
+    assert server_grouping.default_grouping("cell") == "cell"
+    assert server_for("AN01-AR/EM-COR/CDRH.1") == ("DT4ACCTwin", "AN01")
+    monkeypatch.setenv(SERVER_GROUPING_ENV, "domain")
+    assert server_grouping.default_grouping("cell") == "domain"
+    with pytest.raises(ValueError, match=SERVER_GROUPING_ENV):
+        server_grouping.default_grouping("arc")
+
+
+def test_cell_grouping(monkeypatch):
+    monkeypatch.setenv(SERVER_GROUPING_ENV, "cell")
     assert server_for("AN01-AR/EM-COR/CDRH.1") == ("DT4ACCTwin", "AN01")
     assert server_for("AN01-SD/DG-EPOS/BPM.01") == ("DT4ACCTwin", "AN01")
     assert server_for("AN06-SD/RF-HARM/CAV-pc") == ("DT4ACCTwin", "AN06")
 
 
 def test_a_domain_without_dash_is_a_cell_of_its_own(monkeypatch):
-    monkeypatch.delenv(SERVER_GROUPING_ENV, raising=False)
+    monkeypatch.setenv(SERVER_GROUPING_ENV, "cell")
     assert server_for("RING/QF/QF1") == ("DT4ACCTwin", "RING")
 
 
@@ -30,7 +48,7 @@ def test_domain_grouping(monkeypatch):
 
 
 def test_the_simulator_devices_keep_a_server_each(monkeypatch):
-    monkeypatch.delenv(SERVER_GROUPING_ENV, raising=False)
+    monkeypatch.setenv(SERVER_GROUPING_ENV, "cell")
     assert server_for("simulator/ringsimulator/ringsimulator") == ("DT4ACCTwin", "ringsimulator")
     assert server_for("simulator/rfpc/rfpc") == ("DT4ACCTwin", "rfpc")
 
@@ -48,7 +66,7 @@ def test_an_unknown_grouping_is_refused(monkeypatch):
 
 
 def test_servers_to_start_follow_the_grouping(monkeypatch):
-    monkeypatch.delenv(SERVER_GROUPING_ENV, raising=False)
+    monkeypatch.setenv(SERVER_GROUPING_ENV, "cell")
     assert tango_device_setup.family_trl_to_single_server_arguments(
         "magnet: AN01-AR/EM-SX/SX.1"
     ) == ("DT4ACCTwin", "AN01")
@@ -94,7 +112,7 @@ def test_soleil_ii_servers_per_cell(monkeypatch):
     from dt4acc.config.data import querries
     from dt4acc.core.bl.handle_lattice import lattice_loader
 
-    monkeypatch.delenv(SERVER_GROUPING_ENV, raising=False)
+    monkeypatch.setenv(SERVER_GROUPING_ENV, "cell")
     monkeypatch.setenv("DT4ACC_INTEGRATED_STRENGTH", "1")
     monkeypatch.setenv("DT4ACC_LOAD_MANAGERS", "dt4acc.custom_facility.soleil.liasion_translator_setup:load_managers")
     querries.configure_data_file(catalogue)
