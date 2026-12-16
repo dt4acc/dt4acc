@@ -50,6 +50,14 @@ extensions = [
 autosummary_generate = False
 numpydoc_show_class_members = False
 
+# Heading slugs in the GitHub anchor style, so the cross links written for
+# GitHub (e.g. [#1-which-twin] in the BESSY II guide's table of contents)
+# resolve on the docs site too. Named preset from myst_parser.slugs.
+# myst_heading_anchors must be > 0: at 0, myst does not compute heading
+# slugs at all, so no anchor cross-reference can resolve.
+myst_heading_slug_func = "github"
+myst_heading_anchors = 2
+
 # Napoleon settings
 napoleon_google_docstring = True
 napoleon_numpy_docstring = True
@@ -80,6 +88,10 @@ pygments_style = 'sphinx'
 
 # If true, `todo` and `todoList` produce output, else they produce nothing.
 todo_include_todos = True
+
+# myst_heading_slug_func is a callable and cannot be pickled into the
+# environment cache; the warning is harmless (fresh CI builds anyway).
+suppress_warnings = ["config.cache"]
 
 
 # -- Options for HTML output -------------------------------------------------

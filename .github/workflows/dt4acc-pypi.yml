@@ -1,5 +1,8 @@
-
 name: dt4acc from PyPI
+
+# Weekly: installs the latest dt4acc from PyPI (pre-releases too) and runs the
+# tests of that release (from its tag) against it. tests/tango_tests are left
+# out: they need a running Tango twin.
 on:
   schedule:
     #        ┌───────────── minute (0 - 59)
@@ -8,47 +11,43 @@ on:
     #        │ │ │ ┌───────────── month (1 - 12 or JAN-DEC)
     #        │ │ │ │ ┌───────────── day of the week (0 - 6 or SUN-SAT)
     #        │ │ │ │ │
-    #        │ │ │ │ │
-    #        │ │ │ │ │
     #        * * * * *
     - cron: '30 5 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   pypi:
-    # Build and test only, use pre-generated SWIG wrappers, install from PyPI
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
 
     steps:
-      # Checkout the repository contents
       - name: Checkout dt4acc code
         uses: actions/checkout@v4
 
-      # Setup Python version
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: 3.12
 
-      # Install dependencies
-      - name: Install apt dependencies
+      - name: install from PyPI
         run: |
-          sudo apt update
-          sudo apt install python3-all-dev
+          python -m pip install --upgrade pip
+          python -m pip install --pre "dt4acc[epics,test]"
 
-      # Install Python dependencies
-      - name: Python dependencies
+      - name: tests of the installed release
         run: |
-          python -m pip install --upgrade pip wheel
-          python -m pip install pytest pycodestyle 
-
-      - name: install
-        run: |
-          python -m pip install dt4acc
+          version=$(python -c "import importlib.metadata as m; print(m.version('dt4acc'))")
+          echo "dt4acc $version from PyPI"
+          git fetch --depth 1 origin tag "v$version"
+          rm -rf tests
+          git checkout "v$version" -- tests
 
       - name: test
         run: |
-          # make sure to move out of the source directory
+          # out of the source directory: the installed package is tested
           cd /tmp
-          python -m pytest -s /home/runner/work/hz-b/dt4acc/tests
+          # exit code 5: the release has no tests besides tango_tests
+          python -m pytest -s "$GITHUB_WORKSPACE/tests" \
+            --ignore="$GITHUB_WORKSPACE/tests/tango_tests" || [ $? -eq 5 ]
