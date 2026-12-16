@@ -196,8 +196,12 @@ dp.command_inout("Reset")
 
 Or from Jive: `simulator/ringsimulator/ringsimulator → Commands → Reset`.
 
-Reset reloads the nominal lattice from the `.m` file and restores all magnet
-devices to their nominal values within ~1 second.
+`Reset` clears the error and computes again on the lattice as it is; `Reinit` reloads the
+nominal lattice from its file. Both return once the physics engine has done it: about 1 s, on a
+slow machine more than Tango's default client timeout of 3 s (`dp.set_timeout_millis(10000)`).
+The magnet devices then take the lattice's values in the background. The simulator's
+`devices_refreshing` is true until all have (SOLEIL II ring, about 2000 devices: 15 s to 2
+minutes, depending on the machine). A value written to a device meanwhile is kept.
 
 ---
 

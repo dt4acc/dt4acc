@@ -113,7 +113,8 @@ def test_injection_device_shot_fires_the_line_then_injects():
     calls = []
     h, ring = handover([1e-4, 0, 0, 0, 0, 0])
     ring.Inject = lambda state: calls.append("ring")
-    device = SimpleNamespace(_line=SimpleNamespace(Fire=lambda: calls.append("line")), _handover=h)
+    line = SimpleNamespace(Fire=lambda: calls.append("line"))
+    device = SimpleNamespace(_line_proxy=lambda: line, _handover=h)
     InjectionDevice.shot(device)
     assert calls == ["line", "ring"]
 
@@ -157,3 +158,105 @@ def test_simulator_device_unchanged_by_default(monkeypatch):
 
     monkeypatch.delenv("DT4ACC_SIM_DEVICE", raising=False)
     assert importlib.reload(mexec_config).SIMULATOR_DEVICE == "simulator/ringsimulator/ringsimulator"
+
+
+def test_shot_loop_of_before_init_ends_without_a_shot():
+    """Init sets the old events and makes new ones: the old thread must see its own, else it
+    fires a shot nobody asked for and every later Inject fires twice"""
+    pytest.importorskip("tango")
+    import threading
+
+    from dt4acc.custom_facility.soleil_injection.injection_device import InjectionDevice
+
+    fired = []
+    stop, shots = threading.Event(), threading.Event()
+    device = SimpleNamespace(_stop=stop, _shots=shots, _connect=lambda: None, shot=lambda: fired.append(1))
+    threads = [threading.Thread(target=InjectionDevice._shot_loop, args=(device, stop, shots), daemon=True),
+               threading.Thread(target=InjectionDevice._loop, args=(device, stop), daemon=True)]
+    for thread in threads:
+        thread.start()
+    device._stop, device._shots = threading.Event(), threading.Event()  # init_device
+    stop.set(), shots.set()                                             # delete_device
+    for thread in threads:
+        thread.join(5)
+        assert not thread.is_alive()
+    assert not fired
+
+
+def test_injection_device_keeps_its_proxies(monkeypatch):
+    pytest.importorskip("tango")
+    from dt4acc.custom_facility.soleil_injection import injection_device as d
+
+    created = []
+
+    def device_proxy(name):
+        created.append(name)
+        return SimpleNamespace(set_timeout_millis=lambda _: None)
+
+    monkeypatch.setattr(d, "DeviceProxy", device_proxy)
+    device = SimpleNamespace(_ring=None, _line=None, _proxies_lock=d.InjectionDevice._proxies_lock,
+                             _new_proxy=d.InjectionDevice._new_proxy)
+    for _ in range(3):
+        d.InjectionDevice._ring_proxy(device)
+        d.InjectionDevice._line_proxy(device)
+    assert created == [d.RING_SIM_DEV, d.TL_SIM_DEV]
+
+
+def test_launcher_waits_for_the_twins_to_stop():
+    """a twin needs some seconds to stop its own processes; one that does not stop is killed"""
+    import subprocess
+    import sys
+    import time
+
+    from dt4acc.custom_facility.soleil_injection.run_soleil_injection_twin import popen_options, stop_processes
+
+    def start(on_sigterm):
+        process = subprocess.Popen(
+            [sys.executable, "-c", "import signal, sys, time\n"
+             f"signal.signal(signal.SIGTERM, lambda *_: {on_sigterm})\n"
+             "print('up', flush=True)\nwhile True: time.sleep(0.1)"],
+            stdout=subprocess.PIPE, **popen_options())
+        process.stdout.readline()
+        return process
+
+    slow = start("(time.sleep(3), sys.exit(7))")
+    t0 = time.monotonic()
+    stop_processes([slow])
+    assert slow.returncode == 7 and time.monotonic() - t0 < 10, "ended by itself, no longer waited for"
+    stuck = start("None")
+    stop_processes([stuck], timeout_s=1)
+    assert stuck.wait(5) == -9
+
+
+def test_launcher_kills_a_stuck_twin_with_its_processes():
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    from dt4acc.custom_facility.soleil_injection.run_soleil_injection_twin import popen_options, stop_processes
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("looks at /proc")
+    twin = subprocess.Popen(
+        [sys.executable, "-c", "import signal, subprocess, sys, time\n"
+         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+         "print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']).pid, flush=True)\n"
+         "time.sleep(60)"], stdout=subprocess.PIPE, **popen_options())
+    server = Path("/proc") / twin.stdout.readline().decode().strip() / "stat"
+    stop_processes([twin], timeout_s=1)
+    end = time.monotonic() + 5
+    while server.exists() and server.read_text().split()[2] != "Z" and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not server.exists() or server.read_text().split()[2] == "Z"
+
+
+def test_launcher_passes_no_preexec_fn_on_windows(monkeypatch):
+    """Popen refuses it there"""
+    import subprocess
+
+    from dt4acc.custom_facility.soleil_injection import run_soleil_injection_twin as launcher
+
+    monkeypatch.setattr(launcher.sys, "platform", "win32")
+    monkeypatch.setattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+    assert launcher.popen_options() == dict(creationflags=0x200)

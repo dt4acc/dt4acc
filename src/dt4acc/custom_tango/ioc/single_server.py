@@ -336,18 +336,29 @@ def refresh_cache_from_lattice(sync_proxy, magnet_uuids: list, uuid_to_prop: dic
         for uuid in magnet_uuids
     }
 
-    for prop, ids in prop_groups.items():
-        try:
-            props = [prop] * len(ids)
-            raw = sync_proxy.sync_trigger_read(ids, props)
-            for rcmd_id, rcmd_prop, payload in raw:
-                if payload is not None and rcmd_id in new_cache:
-                    try:
-                        new_cache[rcmd_id][prop] = float(payload)
-                    except (TypeError, ValueError):
-                        pass
-        except Exception as exc:
-            logger.warning("refresh_cache_from_lattice: %s failed: %s", prop, exc)
+    def read(ids, props):
+        """values by the property read: an id can have several readings"""
+        only = props[0] if len(set(props)) == 1 else None
+        for rcmd_id, rcmd_prop, payload in sync_proxy.sync_trigger_read(ids, props):
+            if payload is not None and rcmd_id in new_cache:
+                prop = only or rcmd_prop
+                if prop not in new_cache[rcmd_id]:  # named as the lattice's: one property at a time
+                    raise KeyError(prop)
+                try:
+                    new_cache[rcmd_id][prop] = float(payload)
+                except (TypeError, ValueError):
+                    pass
+
+    try:
+        # one call: each may wait for a calculation of the physics engine (1 to 2 s on a large ring)
+        read([uuid for ids in prop_groups.values() for uuid in ids],
+             [prop for prop, ids in prop_groups.items() for _ in ids])
+    except Exception:  # a property some element does not have: the others still
+        for prop, ids in prop_groups.items():
+            try:
+                read(ids, [prop] * len(ids))
+            except Exception as exc:
+                logger.warning("refresh_cache_from_lattice: %s failed: %s", prop, exc)
 
     _nominal_cache = new_cache
     _initial_values_cache = dict(new_cache)
