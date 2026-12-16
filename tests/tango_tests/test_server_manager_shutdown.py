@@ -84,6 +84,33 @@ def test_signal_raises_once_then_is_ignored():
     signals._handle(signal.SIGTERM, None)  # a second signal: no exception
 
 
+def test_a_signal_while_connecting_to_the_service_stops_the_startup(monkeypatch):
+    """the startup's ``except Exception`` must not swallow it (review of #130)"""
+
+    class AliveProcess:
+        pid = 1
+
+        def __init__(self, **_):
+            pass
+
+        def start(self):
+            pass
+
+        def is_alive(self):
+            return True
+
+    def connect():
+        raise ShutdownRequested(signal.SIGTERM)
+
+    monkeypatch.setattr(server_manager.mp, "Process", AliveProcess)
+    monkeypatch.setattr(server_manager.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(server_manager, "_connect_to_mexec_service", connect)
+    stop_evt = threading.Event()
+
+    with pytest.raises(ShutdownRequested):
+        server_manager._run([], stop_evt, _ShutdownSignals(stop_evt))
+
+
 def test_signal_during_a_process_start_is_deferred():
     stop_evt = threading.Event()
     signals = _ShutdownSignals(stop_evt)
