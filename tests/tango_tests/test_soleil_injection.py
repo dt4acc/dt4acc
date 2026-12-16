@@ -62,6 +62,43 @@ def test_no_beam_leaving_the_line_injects_nothing(exit_state):
     assert len(h.injected) == 0 and len(h.line_exit) == 0
 
 
+def test_a_bunch_is_injected_without_the_particles_lost_in_the_line():
+    nan = float("nan")
+    leaving = [[1e-4, 0, 0, 0, 0, 0], [3e-4, 0, 0, 0, 0, 0], [nan] * 6]
+    h, ring = handover(np.ravel(leaving))
+    h.set_geometry([-1e-3, 0, 0, 0, 0, 0])
+    np.testing.assert_allclose(h.shot(), [-8e-4, 0, 0, 0, 0, 0])
+    (state,) = ring.shots
+    np.testing.assert_allclose(state, [-9e-4, 0, 0, 0, 0, 0, -7e-4, 0, 0, 0, 0, 0])
+    np.testing.assert_allclose(h.line_exit, [2e-4, 0, 0, 0, 0, 0])
+    assert h.n_injected == 2
+
+
+def test_all_lost_in_the_line_injects_nothing():
+    h, ring = handover([float("nan")] * 12)
+    assert h.shot() is None and not ring.shots and h.n_injected == 0
+
+
+def test_shot_settings_off_by_default_and_as_the_paper():
+    """the injection device's defaults: one particle, no jitter, no errors; the rms values,
+    once enabled, as SOLEIL's study (IPAC'26 WEP5008, Table 1)"""
+    pytest.importorskip("tango")
+    from dt4acc.core.bl.line_shot import LineShot
+    from dt4acc.custom_facility.soleil_injection import injection_device as d
+
+    off = d.shot_settings(n_particles=1, emittance=d.EMITTANCE, sigma_delta=0, jitter_rms=[0] * 6,
+                          errors_rms=[0] * 3, seed=1)
+    shots = LineShot()
+    shots.configure(**off)
+    assert shots.is_trivial
+    on = d.shot_settings(n_particles=1000, emittance=d.EMITTANCE, sigma_delta=0, jitter_rms=d.JITTER_RMS,
+                         errors_rms=d.ERRORS_RMS, seed=1)
+    shots.configure(**on)
+    assert shots.jitter.entry == (20e-6, 2.5e-6, 2e-6, 1e-6)
+    assert (shots.errors.gradient, shots.errors.quadrupole_roll, shots.errors.pulsed_field) == (0.01, 2e-4, 4.7e-4)
+    assert shots.elements.gradient == ("Q10", "Q11", "Q12")
+
+
 def test_geometry_needs_all_coordinates():
     h, _ = handover([0.0] * 6)
     with pytest.raises(ValueError):
