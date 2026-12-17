@@ -251,6 +251,86 @@ def test_launcher_kills_a_stuck_twin_with_its_processes():
     assert not server.exists() or server.read_text().split()[2] == "Z"
 
 
+def test_launcher_stops_the_processes_of_a_twin_whose_launcher_ended():
+    """a twin's launcher that crashed or was killed leaves its servers running: they are
+    stopped as well"""
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    from dt4acc.custom_facility.soleil_injection.run_soleil_injection_twin import popen_options, stop_processes
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("looks at /proc")
+    twin = subprocess.Popen(
+        [sys.executable, "-c", "import subprocess, sys\n"
+         "print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']).pid, flush=True)"],
+        stdout=subprocess.PIPE, **popen_options())
+    server = Path("/proc") / twin.stdout.readline().decode().strip() / "stat"
+    twin.wait(5)
+    assert server.exists(), "the twin's server outlives its launcher"
+    t0 = time.monotonic()
+    stop_processes([twin], timeout_s=5)
+    end = time.monotonic() + 5
+    while server.exists() and server.read_text().split()[2] != "Z" and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not server.exists() or server.read_text().split()[2] == "Z"
+    assert time.monotonic() - t0 < 5, "stopped, not left to the timeout"
+
+
+def test_launcher_stops_the_other_twins_when_one_can_not_be_asked(monkeypatch):
+    """a failed stop request (the process ended meanwhile, no console on Windows) kills that
+    twin and goes on with the others"""
+    from dt4acc.custom_facility.soleil_injection import run_soleil_injection_twin as launcher
+
+    class Twin:
+        def __init__(self, pid):
+            self.pid, self.returncode = pid, None
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+    twins = [Twin(1), Twin(2)]
+    asked, killed = [], []
+
+    def ask(process):
+        if process.pid == 1:
+            raise ProcessLookupError("gone")
+        asked.append(process.pid)
+        process.returncode = 0
+
+    def kill(process):
+        killed.append(process.pid)
+        process.returncode = -9
+
+    monkeypatch.setattr(launcher, "_ask_to_stop", ask)
+    monkeypatch.setattr(launcher, "_kill", kill)
+    monkeypatch.setattr(launcher, "_running", lambda process: process.returncode is None)
+    launcher.stop_processes(twins, timeout_s=1)
+    assert asked == [2] and killed == [1]
+
+
+def test_launcher_exits_with_1_when_a_twin_ends(monkeypatch):
+    """as server_manager: 1 when a process died, 0 when asked to stop"""
+    from types import SimpleNamespace
+
+    from dt4acc.custom_facility.soleil_injection import run_soleil_injection_twin as launcher
+
+    args = SimpleNamespace(ring_lattice="r.m", tango_host="h:1", ring_port=1, tl_lattice="t.m",
+                           tl_twiss_in="t.json", tl_port=2)
+    monkeypatch.setattr(launcher, "build_args_parser", lambda: SimpleNamespace(parse_args=lambda: args))
+    monkeypatch.setattr(launcher, "ring_env", lambda _: {})
+    monkeypatch.setattr(launcher, "tl_env", lambda _: {})
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda *a, **k: SimpleNamespace(poll=lambda: 1, pid=0))
+    monkeypatch.setattr(launcher, "stop_processes", lambda processes: None)
+    monkeypatch.setattr(launcher.signal, "signal", lambda *a: None)
+    assert launcher.main() == 1
+
+
 def test_launcher_passes_no_preexec_fn_on_windows(monkeypatch):
     """Popen refuses it there"""
     import subprocess

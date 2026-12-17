@@ -85,6 +85,13 @@ REFRESHABLE_CLASSES = (
 REFRESH_WORKERS = 32
 
 
+def _timed_out(exc: Exception) -> bool:
+    """did the device's server not answer in time (rather than the device refusing)"""
+    errors = exc.args[0] if exc.args and isinstance(exc.args[0], (list, tuple)) else exc.args
+    reasons = [getattr(error, "reason", "") for error in errors]
+    return "API_DeviceTimedOut" in reasons or "API_DeviceTimedOut" in str(exc)
+
+
 class DeviceRefresh:
     """Asks the twin's devices to take their values from the lattice again
     (``RefreshFromCache``) in the background: about 2000 devices on the SOLEIL II
@@ -103,18 +110,28 @@ class DeviceRefresh:
     A device written in the meantime keeps the new value: the write returns once the
     lattice has it, Tango runs a device's write and its RefreshFromCache one at a
     time, and RefreshFromCache reads the lattice.
+
+    A server that does not answer in time has its other devices skipped: each would
+    wait for the timeout too. What failed is logged and counted (``failed``).
     """
 
     def __init__(self):
         self._lock = threading.Lock()
         self._requested = threading.Event()
         self._busy = False
+        self._failed = 0
         self._thread = None
         self._proxies = {}  # kept: creating one asks the Tango database
 
     @property
     def busy(self) -> bool:
         return self._busy
+
+    @property
+    def failed(self) -> int:
+        """devices that may show an old value after the last refresh; -1: the refresh
+        itself failed (e.g. no Tango database)"""
+        return self._failed
 
     def request(self) -> None:
         """Refresh all devices, without waiting; a refresh under way starts over"""
@@ -132,7 +149,8 @@ class DeviceRefresh:
             try:
                 self._refresh()
             except Exception as exc:
-                logger.warning("device refresh failed: %s", exc)
+                logger.error("device refresh failed: %s", exc)
+                self._failed = -1
             with self._lock:
                 self._busy = self._requested.is_set()
 
@@ -165,6 +183,7 @@ class DeviceRefresh:
             failed = self._refresh_in_parallel(list(failed))
         if self._requested.is_set():
             return
+        self._failed = len(failed)
         logger.warning("device refresh: %d devices refreshed, %d failed", len(names) - len(failed), len(failed))
         for name, reason in failed.items():
             logger.error("device refresh: %s may show an old value: %s", name, reason)
@@ -195,13 +214,17 @@ class DeviceRefresh:
                     names = groups.get_nowait()
                 except queue.Empty:
                     return
-                for name in names:
+                for k, name in enumerate(names):
                     if self._requested.is_set():
                         return  # the lattice changed again: start over
                     try:
                         self._proxy(name).command_inout("RefreshFromCache")
                     except Exception as exc:
                         failed[name] = str(exc)
+                        if _timed_out(exc):  # the others of its server would wait as long
+                            for other in names[k + 1:]:
+                                failed[other] = f"not tried: {name} of the same server did not answer"
+                            break
 
 
 class TangoController(ControllerInterface):
@@ -344,6 +367,11 @@ class TangoController(ControllerInterface):
     def devices_refreshing(self) -> bool:
         """True while the devices are still being refreshed after a reset / reinit"""
         return self._device_refresh.busy
+
+    @property
+    def devices_refresh_failed(self) -> int:
+        """devices that may show an old value after the last refresh (-1: it failed)"""
+        return self._device_refresh.failed
 
     def start(self):
         return self.delegate.start()

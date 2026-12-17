@@ -44,8 +44,11 @@ def _ask_to_stop(process):
     if sys.platform == "win32":
         # terminate() would end the twin's launcher only, not its servers: the whole group
         process.send_signal(signal.CTRL_BREAK_EVENT)
+    elif process.poll() is None:
+        process.terminate()  # the twin's launcher stops its own processes
     else:
-        process.terminate()
+        # the twin's launcher has ended (crashed, killed): its processes may still run
+        os.killpg(process.pid, signal.SIGTERM)
 
 
 def _kill(process):
@@ -55,25 +58,57 @@ def _kill(process):
         os.killpg(process.pid, signal.SIGKILL)
 
 
+def _running(process) -> bool:
+    """is the twin still running: on POSIX any process of its group, also once its
+    launcher has ended; elsewhere its launcher"""
+    if sys.platform == "win32":
+        return process.poll() is None
+    process.poll()  # a launcher that has ended leaves the group
+    try:
+        os.killpg(process.pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _try(action, process) -> bool:
+    """``action(process)``; False, reported, if it failed (the process ended meanwhile,
+    no console for CTRL_BREAK_EVENT): one twin's failure must not keep the others running"""
+    try:
+        action(process)
+        return True
+    except (OSError, subprocess.SubprocessError) as exc:  # ProcessLookupError is an OSError
+        print(f"process {process.pid}: {action.__name__} failed: {exc}", file=sys.stderr)
+        return False
+
+
 def stop_processes(processes, timeout_s: float = STOP_TIMEOUT_S):
     """ask all to stop, wait until they have (``timeout_s`` in total), kill the others"""
     for process in processes:
-        if process.poll() is None:
-            _ask_to_stop(process)
+        if _running(process) and not _try(_ask_to_stop, process):
+            _try(_kill, process)
     deadline = time.monotonic() + timeout_s
     for process in processes:
-        try:
-            process.wait(max(0.0, deadline - time.monotonic()))
-        except subprocess.TimeoutExpired:
+        while _running(process) and time.monotonic() < deadline:
+            if process.poll() is not None:  # its launcher has ended, not yet all its processes
+                time.sleep(0.1)
+                continue
+            try:
+                process.wait(min(0.2, max(0.0, deadline - time.monotonic())))
+            except subprocess.TimeoutExpired:
+                pass
+        if _running(process):
             print(f"process {process.pid} still running after {timeout_s:.0f} s: killed", file=sys.stderr)
-            _kill(process)
+            _try(_kill, process)
 
 
 def _exit(*_):
     sys.exit(0)  # unwinds main() to its cleanup
 
 
-def main():
+def main() -> int:
     args = build_args_parser().parse_args()
     commands = [
         (["-m", "dt4acc.custom_facility.soleil.run_soleil_twin",
@@ -94,6 +129,7 @@ def main():
         while all(process.poll() is None for process in processes):
             time.sleep(2.0)
         print("One of the twin's processes ended: stopping", file=sys.stderr)
+        return 1  # as server_manager: 1 when a process died, 0 when asked to stop
     finally:
         # a second Ctrl+C must not interrupt the cleanup
         signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -102,4 +138,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

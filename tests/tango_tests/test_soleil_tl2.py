@@ -221,3 +221,31 @@ def test_supply_follows_the_lattice_where_enabled(monkeypatch):
         assert supply.current_set == 1.5 and supply.current_readback == 1.5, "not enabled: the value last set"
         monkeypatch.setattr(single_server, "_supply_readback", True)
         assert supply.current_set == 2.0 and supply.current_readback == 2.0
+
+
+def test_a_supply_keeps_the_value_written_to_it(monkeypatch):
+    """the lattice's value translated back may differ a little from the value written:
+    it must not overwrite it; a later change of the lattice (a write to the supply's
+    magnet) is followed"""
+    from types import SimpleNamespace
+
+    from dt4acc.custom_tango.ioc import single_server
+    from dt4acc.custom_tango.ioc.devices import power_converter_device
+    from dt4acc.custom_tango.ioc.devices.power_converter_device import PowerConverterDevice
+
+    lattice = {"value": 1.5}
+    monkeypatch.setattr(single_server, "read_device_value", lambda device, prop: lattice["value"])
+    monkeypatch.setattr(single_server, "_supply_readback", True)
+    monkeypatch.setattr(power_converter_device, "sync_write_value", lambda device, name, value: None)
+    supply = SimpleNamespace(pc_name="test/pc/1", _current=1.5, _current_rb=1.5, _lattice_seen=1.5)
+
+    def read():
+        PowerConverterDevice._follow_lattice(supply)
+        return supply._current, supply._current_rb
+
+    PowerConverterDevice._written(supply, 3.0)
+    lattice["value"] = 3.0 * (1 + 1e-6)  # the round trip through the calibration
+    assert read() == (3.0, 3.0), "the value written"
+    assert read() == (3.0, 3.0), "also at the next read"
+    lattice["value"] = 4.0  # a write to its magnet
+    assert read() == (4.0, 4.0)

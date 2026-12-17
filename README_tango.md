@@ -201,7 +201,10 @@ nominal lattice from its file. Both return once the physics engine has done it: 
 slow machine more than Tango's default client timeout of 3 s (`dp.set_timeout_millis(10000)`).
 The magnet devices then take the lattice's values in the background. The simulator's
 `devices_refreshing` is true until all have (SOLEIL II ring, about 2000 devices: 15 s to 2
-minutes, depending on the machine). A value written to a device meanwhile is kept.
+minutes, depending on the machine). A value written to a device meanwhile is kept by that
+device. After a write through a power supply, a magnet not yet refreshed may still show its
+old setpoint; its readback is right. `devices_refresh_failed` counts the devices that may show
+an old value after the last refresh (the twin's log names them; -1: the refresh itself failed).
 
 ---
 

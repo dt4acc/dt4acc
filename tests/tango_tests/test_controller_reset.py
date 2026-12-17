@@ -72,6 +72,8 @@ class FakeTango:
 
         self.created, self.refreshed = [], []
         self.failures = {}  # device: how many of its next refreshes fail
+        self.hung = set()  # devices whose server does not answer in time
+        self.tried = []
         self.gate = threading.Event()  # closed: RefreshFromCache takes long
         self.gate.set()
         fake = self
@@ -91,6 +93,9 @@ class FakeTango:
             def command_inout(self, command):
                 assert command == "RefreshFromCache"
                 fake.gate.wait(10)
+                fake.tried.append(self.name)
+                if self.name in fake.hung:
+                    raise Exception(SimpleNamespace(reason="API_DeviceTimedOut"))  # as tango.DevFailed
                 if fake.failures.get(self.name, 0):
                     fake.failures[self.name] -= 1
                     raise RuntimeError("timeout")
@@ -205,3 +210,28 @@ def test_a_failed_device_is_tried_again(monkeypatch, refreshing_controller, n_fa
     assert wait_until(lambda: not refreshing_controller.devices_refreshing)
     assert errors == reported
     assert sorted(tango.refreshed) == [name for name in OWN_DEVICES if name not in reported]
+
+
+def test_the_failed_devices_are_counted(monkeypatch, refreshing_controller):
+    """for clients: devices_refreshing drops to false also when some failed"""
+    tango = FakeTango(monkeypatch, EXPORTED, OWN)
+    tango.failures[OWN_DEVICES[0]] = 2
+    refreshing_controller.reset()
+    assert wait_until(lambda: not refreshing_controller.devices_refreshing)
+    assert refreshing_controller.devices_refresh_failed == 1
+    tango.failures.clear()
+    refreshing_controller.reset()
+    assert wait_until(lambda: not refreshing_controller.devices_refreshing)
+    assert refreshing_controller.devices_refresh_failed == 0
+
+
+def test_a_server_that_does_not_answer_has_its_other_devices_skipped(monkeypatch, refreshing_controller):
+    """each would wait for the timeout too"""
+    same_server = ["AN01-AR/EM-QP/Q.01", "AN01-AR/EM-QP/Q.02", "AN01-AR/EM-QP/Q.03"]
+    own = [{"name": name} for name in same_server]
+    tango = FakeTango(monkeypatch, {"MultipoleDevice": same_server}, own)
+    tango.hung.add(same_server[0])
+    refreshing_controller.reset()
+    assert wait_until(lambda: not refreshing_controller.devices_refreshing)
+    assert tango.tried == [same_server[0]] * 2, "once per pass, the others skipped"
+    assert refreshing_controller.devices_refresh_failed == 3

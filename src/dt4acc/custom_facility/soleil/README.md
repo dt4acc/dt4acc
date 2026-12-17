@@ -277,8 +277,11 @@ orbit and optics read NaN. TL2's simulator does the same if its optics fail.
 Both return within seconds; give the client a timeout above the default 3 s
 (`dp.set_timeout_millis(10000)`). The magnet devices (about 2000 on the ring) then show the
 lattice's values as they are refreshed, on the ring within 15 s to 2 minutes: the simulator's
-`devices_refreshing` is true until all do. A value written meanwhile is kept. The simulator is ON again once the
-optics are back (the ring: up to a minute).
+`devices_refreshing` is true until all do. A value written to a device meanwhile is kept by
+that device; after a write through a power supply, a magnet not yet refreshed may still show
+its old setpoint, its readback is right. `devices_refresh_failed` counts the devices that may
+show an old value after the last refresh (named in the twin's log). The simulator is ON again
+once the optics are back (the ring: up to a minute).
 
 ## 7. Test the twin
 
