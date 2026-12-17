@@ -22,8 +22,9 @@ DEFAULT_HEARTBEAT_PERIOD_S = 1.0
 # ---------------------------------------------------------------------------
 # CLI: standared arguments
 # ---------------------------------------------------------------------------
-def build_args_parser(operation_modes: bool = True):
-    """``operation_modes``: with the ring's operation modes (--mode, --modes, --list-modes)"""
+def build_args_parser(operation_modes: bool = True, default_lattice: Path = DEFAULT_LATTICE_FILE):
+    """``operation_modes``: with the ring's operation modes (--mode, --modes, --list-modes);
+    ``default_lattice``: the lattice named in --lattice's help (TL2: the line's)"""
     parser = argparse.ArgumentParser(
         description="Launch the SOLEIL digital twin TANGO server"
     )
@@ -31,8 +32,8 @@ def build_args_parser(operation_modes: bool = True):
         "--lattice",
         type=Path,
         default=None,
-        help="Path to the SOLEIL AT lattice .m file "
-             f"(default: $DT4ACC_LATTICE_FILE, else {DEFAULT_LATTICE_FILE}); not with --mode",
+        help="Path to the AT lattice file "
+             f"(default: $DT4ACC_LATTICE_FILE, else {default_lattice})" + ("; not with --mode" if operation_modes else ""),
     )
     if operation_modes:
         parser.add_argument(

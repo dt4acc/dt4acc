@@ -226,7 +226,6 @@ List the modes in a YAML file, next to the facility's data
 (default `~/Documents/dt4acc_config_data/operation_modes.yaml`):
 
 ```yaml
-default: nominal
 modes:
   nominal:
     lattice: SOLEIL_II_V3635_STAB_SYM1_SB3_MULT7_4SX60_V001_Nomenclature.m
@@ -245,12 +244,13 @@ used instead of `DT4ACC_ACCELERATOR_SETUP_FILE`; a mode without it uses the twin
 before. If it lists other devices, register them with the same mode before starting:
 `python -m dt4acc.custom_facility.soleil.register_devices --mode v3636 --register-devices`.
 
-Relative paths are found next to the modes file.
+Relative paths are found next to the modes file, which is read as UTF-8.
+There is no default mode: a mode is run only when named with `--mode`.
 Quote a mode name that YAML would read as something else (`"on"`, `"off"`,
 `"yes"`, `"1"`); a malformed file is refused at start, with the file and mode named.
 
 ```bash
-dt4acc_soleil --list-modes                    # the modes, the default marked
+dt4acc_soleil --list-modes                    # the modes
 dt4acc_soleil --mode errors_seed_1            # start with that mode's lattice
 dt4acc_soleil --modes /path/modes.yaml --mode nominal
 ```

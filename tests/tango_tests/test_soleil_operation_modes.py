@@ -10,7 +10,7 @@ from dt4acc.custom_facility.soleil.utils import command_line_interface as cli
 @pytest.fixture
 def modes_file(tmp_path) -> Path:
     path = tmp_path / "modes.yaml"
-    path.write_text("default: nominal\nmodes:\n  nominal: nominal.m\n  studies: studies.m\n")
+    path.write_text("modes:\n  nominal: nominal.m\n  studies: studies.m\n")
     return path
 
 
@@ -63,7 +63,7 @@ def test_list_modes_prints_them_and_exits(modes_file, capsys):
         cli.parse_args(["--modes", str(modes_file), "--list-modes"])
     assert exit_.value.code == 0
     out = capsys.readouterr().out
-    assert "nominal (default)" in out and "studies" in out
+    assert "nominal" in out and "studies" in out
 
 
 @pytest.fixture
@@ -100,3 +100,11 @@ def test_the_transfer_line_has_no_operation_modes():
 
     with pytest.raises(SystemExit):
         build_args_parser().parse_args(["--mode", "nominal"])
+
+
+def test_the_transfer_lines_help_names_its_own_lattice():
+    from dt4acc.custom_facility.soleil_tl2.utils import command_line_interface as tl2_cli
+
+    text = tl2_cli.build_args_parser().format_help()
+    assert str(tl2_cli.DEFAULT_LATTICE_FILE.name) in text
+    assert cli.DEFAULT_LATTICE_FILE.name not in text and "--mode" not in text
