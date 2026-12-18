@@ -43,7 +43,11 @@ from tango import DeviceProxy, DevFailed
 
 from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _run_mexec_service, _connect_to_mexec_service
 from dt4acc.custom_tango.ioc.mexec_client import fetch_device_properties
-from dt4acc.custom_tango.ioc.devices.tango_device_setup import register_all_devices, ensure_devices
+from dt4acc.custom_tango.ioc.devices.tango_device_setup import (
+    DevicesInAnotherServer,
+    ensure_devices,
+    register_all_devices,
+)
 from dt4acc.custom_tango.ioc.devices.virtual_devices import RING_SIM_DEV
 from dt4acc.custom_tango.ioc.devices.server_grouping import server_for
 from dt4acc.custom_tango.ioc import single_server
@@ -478,7 +482,15 @@ def _run(processes: list, stop_evt: threading.Event, signals: _ShutdownSignals) 
     # which has loaded the lattice: this process does not load it again.
     fetch_device_properties(sync_proxy)
     del sync_proxy  # no connection to the service left to the forked servers
-    single_server_args = ensure_devices(register_missing=False)
+    try:
+        single_server_args = ensure_devices(register_missing=False)
+    except DevicesInAnotherServer as exc:
+        logger.error("%s", exc)
+        return 1
+    if not single_server_args:
+        logger.error("No device of the twin is registered in the Tango database: register them first "
+                     "(register_devices --register-devices, or the launchers' --register-devices).")
+        return 1
     _release_tango_client()
     _limit_server_blas_threads()
     # the ring simulator's server first (the calculation heartbeat targets it)

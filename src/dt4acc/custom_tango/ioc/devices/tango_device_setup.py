@@ -35,6 +35,13 @@ class DeviceCheckReport:
     present: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    #: registered in another server than server_grouping.server_for() gives (also in errors)
+    other_server: list[str] = field(default_factory=list)
+
+
+class DevicesInAnotherServer(RuntimeError):
+    """The Tango database was registered with another server grouping: the
+    devices are in servers that the twin does not start."""
 
 
 @dataclass
@@ -284,6 +291,7 @@ def check_devices() -> DeviceCheckReport:
                 report.missing.append(f"{expected.kind}: {expected.name}")
             elif getattr(info, "ds_full_name", expected.server_str) != expected.server_str:
                 # registered with another server grouping (server_grouping)
+                report.other_server.append(f"{expected.kind}: {expected.name}")
                 report.errors.append(
                     f"{expected.kind}: {expected.name}: registered in server "
                     f"{info.ds_full_name}, expected {expected.server_str} "
@@ -628,6 +636,17 @@ def ensure_devices(register_missing: bool = False):
         return register_all_devices()
 
     report = check_devices()
+    if report.other_server:
+        # the twin would start other servers than those of the database: none of
+        # these devices would be served, maybe not even the simulator (review of #134)
+        from dt4acc.custom_tango.ioc.devices.server_grouping import SERVER_GROUPING_ENV, server_grouping
+
+        raise DevicesInAnotherServer(
+            f"{len(report.other_server)} devices are registered in other Tango servers than those of "
+            f"{SERVER_GROUPING_ENV}={server_grouping()} (e.g. {report.errors[0]}): the database was "
+            "registered with another grouping. Recreate it (--force-kill-db) and register the devices "
+            f"again, or start with the grouping it was registered with"
+        )
     if report.errors:
         logger.warning(
             "%d devices will not be served: %s%s",
