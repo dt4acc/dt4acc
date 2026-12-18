@@ -208,7 +208,8 @@ again, then `injected` of `simulator/injection/injection` and `XPosDDC` of
 * **Units.** BPM attributes `XPos*` / `YPos*` are mm, `orbit_*`, `line_exit`, `injected` m
   and rad, `x`, `y` of a BPM device m. Y is vertical (SOLEIL II's names).
 * **Ports.** One database per set of twins, `--tango-host`; the physics engines' ports
-  (`--ring-port`, `--tl-port`) differ per run on one machine.
+  (`--ring-port`, `--tl-port`) differ per run on one machine. On Windows, a port that
+  Windows has reserved (Hyper-V, WSL, Docker) is replaced by a free one, logged at the start.
 * **Twins alone on one database.** Ring and TL2 alone register the same simulator
   device: use two databases; this twin uses one and renames TL2's.
 * **Stale devices.** Delete a twin's servers from the database (or use a new one) when

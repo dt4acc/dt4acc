@@ -99,10 +99,13 @@ def _line_engine():
 
 
 class InjectionDevice(Device):
+    #: proxies of the twins' simulators, created once and kept, also over Init
+    _ring = None
+    _line = None
+    _proxies_lock = threading.Lock()
+
     def init_device(self):
         super().init_device()
-        self._ring = None
-        self._line = None
         self._engine = None
         self._handover = None
         self._count = 0
@@ -122,12 +125,32 @@ class InjectionDevice(Device):
         #: both threads connect
         self._connecting = threading.Lock()
         self.set_state(DevState.ON)
-        threading.Thread(target=self._loop, daemon=True, name="injection").start()
-        threading.Thread(target=self._shot_loop, daemon=True, name="injection-shots").start()
+        # the threads get this Init's events: those of an earlier one see theirs set, and end
+        threading.Thread(target=self._loop, args=(self._stop,), daemon=True, name="injection").start()
+        threading.Thread(target=self._shot_loop, args=(self._stop, self._shots), daemon=True,
+                         name="injection-shots").start()
 
     def delete_device(self):
         self._stop.set()
         self._shots.set()
+
+    def _ring_proxy(self):
+        with self._proxies_lock:
+            if self._ring is None:
+                self._ring = self._new_proxy(RING_SIM_DEV)
+            return self._ring
+
+    def _line_proxy(self):
+        with self._proxies_lock:
+            if self._line is None:
+                self._line = self._new_proxy(TL_SIM_DEV)
+            return self._line
+
+    @staticmethod
+    def _new_proxy(name):
+        proxy = DeviceProxy(name)
+        proxy.set_timeout_millis(10000)
+        return proxy
 
     def _connect(self):
         with self._connecting:
@@ -136,23 +159,19 @@ class InjectionDevice(Device):
     def _connect_once(self):
         if self._handover is None:
             self._engine = _line_engine()
-            self._ring = DeviceProxy(RING_SIM_DEV)
-            self._ring.set_timeout_millis(10000)
-            self._line = DeviceProxy(TL_SIM_DEV)
-            self._line.set_timeout_millis(10000)
             self._engine.sync_line_shot_configure(dict(self._shot_settings(), jitter_seed=self._seed))
-            self._handover = InjectionHandover(line_exit=self._engine.sync_line_shot_exit, ring=self._ring)
+            self._handover = InjectionHandover(line_exit=self._engine.sync_line_shot_exit, ring=self._ring_proxy())
             self._handover.set_geometry(self._geometry)
         if not self._n_turns_set:
-            self._ring.tbt_n_turns = DEFAULT_TURNS
+            self._ring_proxy().tbt_n_turns = DEFAULT_TURNS
             self._n_turns_set = True
 
-    def _loop(self):
+    def _loop(self, stop):
         """count: follows the ring's results, one per shot"""
-        while not self._stop.wait(PERIOD_S):
+        while not stop.wait(PERIOD_S):
             try:
                 self._connect()
-                ring_count = self._ring.tbt_count
+                ring_count = self._ring_proxy().tbt_count
                 if ring_count != self._ring_count:
                     self._ring_count = ring_count
                     self._count = ring_count  # the ring's results since the twin started
@@ -160,12 +179,12 @@ class InjectionDevice(Device):
                 self._handover = None
                 logger.info("injection: %s", exc)
 
-    def _shot_loop(self):
+    def _shot_loop(self, stop, shots):
         """one shot per Inject; those arriving while one is fired are merged into the next"""
         while True:
-            self._shots.wait()
-            self._shots.clear()
-            if self._stop.is_set():
+            shots.wait()
+            shots.clear()
+            if stop.is_set():
                 return
             try:
                 self._connect()
@@ -176,7 +195,7 @@ class InjectionDevice(Device):
 
     def shot(self):
         """TL2's BPMs see the beam pass, then it leaves TL2 into the ring"""
-        self._line.Fire()
+        self._line_proxy().Fire()
         if self._handover.shot() is None:
             logger.warning("injection: no beam leaves TL2 (its optics failed): nothing injected")
 
@@ -202,11 +221,11 @@ class InjectionDevice(Device):
 
     @attribute(dtype=int, access=AttrWriteType.READ_WRITE, min_value=1, max_value=MAX_TURNS, label="Turns")
     def n_turns(self):
-        return int(DeviceProxy(RING_SIM_DEV).tbt_n_turns)
+        return int(self._ring_proxy().tbt_n_turns)
 
     @n_turns.write
     def n_turns(self, value):
-        DeviceProxy(RING_SIM_DEV).tbt_n_turns = int(value)
+        self._ring_proxy().tbt_n_turns = int(value)
 
     @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=len(COORDINATES),
                label="Leaving the line", description="centroid leaving TL2 at the last shot, line frame")
@@ -221,7 +240,7 @@ class InjectionDevice(Device):
     @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_TURNS,
                label="Survived", description="particles still there after each turn")
     def survived(self):
-        return np.asarray(DeviceProxy(RING_SIM_DEV).tbt_survived, dtype=float)
+        return np.asarray(self._ring_proxy().tbt_survived, dtype=float)
 
     @attribute(dtype=int, label="Shots", description="shots computed so far")
     def count(self):
