@@ -144,8 +144,12 @@ _nominal_cache: dict = {}           # uuid -> {property: value}
 _my_magnet_uuids: list = []         # UUIDs of elements in this server process
 _uuid_to_prop: dict = {}            # uuid -> lattice properties
 _sync_proxy = None                  # MexecService proxy for live reads
-_device_view = False                # True only in device view
-_supply_readback = False            # True: supplies read their value from the lattice
+#: the switches below go through the environment too: a server process spawned (Windows)
+#: does not see what the launcher set in this module, it imports it again
+DEVICE_VIEW_READBACK_ENV = "DT4ACC_DEVICE_VIEW_READBACK"
+SUPPLY_READBACK_ENV = "DT4ACC_SUPPLY_READBACK"
+_device_view = os.environ.get(DEVICE_VIEW_READBACK_ENV) == "1"   # True only in device view
+_supply_readback = os.environ.get(SUPPLY_READBACK_ENV) == "1"    # True: supplies read their value from the lattice
 
 
 def _default_lattice_values() -> dict:
@@ -171,6 +175,7 @@ def enable_device_view_readback() -> None:
     """
     global _device_view
     _device_view = True
+    os.environ[DEVICE_VIEW_READBACK_ENV] = "1"  # for the spawned server processes
 
 
 def enable_supply_readback() -> None:
@@ -181,6 +186,7 @@ def enable_supply_readback() -> None:
     before tango.server.run()."""
     global _supply_readback
     _supply_readback = True
+    os.environ[SUPPLY_READBACK_ENV] = "1"  # for the spawned server processes
 
 
 def supply_readback_enabled() -> bool:

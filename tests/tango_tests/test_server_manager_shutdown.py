@@ -123,3 +123,53 @@ def test_signal_during_a_process_start_is_deferred():
 
     assert started == ["process"]
     assert stop_evt.is_set()
+
+
+#: a launcher whose _run() starts one child as the real ones (_child) and waits
+_LAUNCHER_WITH_ONE_CHILD = """
+import multiprocessing as mp, sys, time
+from dt4acc.custom_tango.ioc import server_manager
+
+def sleep_forever():
+    while True:
+        time.sleep(1)
+
+def run(processes, stop_evt, signals):
+    child = mp.Process(target=server_manager._child, args=(sleep_forever,), daemon=True)
+    child.start()
+    processes.append(child)
+    print(child.pid, flush=True)
+    while True:
+        time.sleep(0.1)
+
+if __name__ == "__main__":
+    server_manager._use_a_free_port_if_reserved = lambda: None
+    server_manager._run = run
+    sys.exit(server_manager.main())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="CTRL_BREAK_EVENT: Windows only")
+def test_ctrl_break_stops_the_launcher_and_its_children(tmp_path):
+    """Windows: a process group is asked to stop with CTRL_BREAK_EVENT (SIGBREAK), as the
+    SOLEIL injection twin stops each twin. It reaches the launcher and its children at once:
+    the launcher stops them, in order, and exits with 0, as after SIGTERM; the children
+    ignore it (server_manager._child)"""
+    import os
+    import subprocess
+
+    import psutil
+
+    script = tmp_path / "launcher.py"
+    script.write_text(_LAUNCHER_WITH_ONE_CHILD)
+    launcher = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True,
+                                env={**os.environ, "TANGO_HOST": "localhost:1"},
+                                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    child = psutil.Process(int(launcher.stdout.readline()))
+    time.sleep(1.0)  # the child has installed its SIG_IGN
+
+    launcher.send_signal(signal.CTRL_BREAK_EVENT)
+
+    assert launcher.wait(15) == 0, "stopped by the signal, not ended by it"
+    child.wait(5)
+    assert not child.is_running()
