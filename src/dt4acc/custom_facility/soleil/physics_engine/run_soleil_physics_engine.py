@@ -6,7 +6,8 @@ import os
 
 from dt4acc.custom_facility.soleil.run_soleil_twin import _soleil_load_managers
 from dt4acc.custom_facility.soleil.utils.command_line_interface import (
-    configure_accelerator_setup,
+    apply_input_files,
+    check_input_files,
     display_setup_from_args,
     parse_args,
 )
@@ -17,9 +18,10 @@ from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _run_mexec_s
 
 def main():
     args = parse_args()
-    configure_accelerator_setup(args)
+    check_input_files(args)
     print("Starting SOLEIL twin physics mexec engine")
     display_setup_from_args(args)
+    apply_input_files(args)
     os.environ["TANGO_HOST"] = args.tango_host
 
     # Todo: need to improve handling configurations for load managers etc

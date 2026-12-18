@@ -9,7 +9,6 @@ from dt4acc.custom_facility.soleil.utils import command_line_interface as ring_c
 from dt4acc.custom_facility.soleil_tl2.utils import command_line_interface as tl_cli
 
 TL_SIM_DEV = "simulator/tlsimulator/tlsimulator"
-DEFAULT_RING_SETUP_FILE = Path.home() / "Documents" / "dt4acc_config_data" / "accelerator_setup.json"
 #: what one twin's environment must not pass on to the other
 TWIN_VARIABLES = ("DT4ACC_SIM_DEVICE", "DT4ACC_TWISS_IN_FILE", "DT4ACC_LATTICE_FILE", "DT4ACC_VIEW",
                   "DT4ACC_ACCELERATOR_SETUP_FILE", "DT4ACC_LOAD_MANAGERS", "DT4ACC_MEXEC_PORT",
@@ -19,8 +18,13 @@ TWIN_VARIABLES = ("DT4ACC_SIM_DEVICE", "DT4ACC_TWISS_IN_FILE", "DT4ACC_LATTICE_F
 def build_args_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="SOLEIL injection twin: storage ring and TL2 together")
     parser.add_argument("--tango-host", default=os.environ.get("DT4ACC_TANGO_HOST", "localhost:10000"))
-    parser.add_argument("--ring-lattice", type=Path, default=ring_cli.DEFAULT_LATTICE_FILE)
-    parser.add_argument("--ring-setup", type=Path, default=DEFAULT_RING_SETUP_FILE)
+    # the ring's inputs, no default as for the ring twin: a consistent lattice / catalogue pair
+    ring_lattice = os.environ.get(ring_cli.LATTICE_ENV)
+    ring_setup = os.environ.get(ring_cli.ACCELERATOR_SETUP_ENV)
+    parser.add_argument("--ring-lattice", type=Path, default=ring_lattice, required=not ring_lattice,
+                        help=f"the ring's lattice (default: ${ring_cli.LATTICE_ENV})")
+    parser.add_argument("--ring-setup", type=Path, default=ring_setup, required=not ring_setup,
+                        help=f"the ring's device catalogue (default: ${ring_cli.ACCELERATOR_SETUP_ENV})")
     parser.add_argument("--ring-port", type=int, default=50200, help="physics engine of the ring")
     parser.add_argument("--tl-lattice", type=Path, default=tl_cli.DEFAULT_LATTICE_FILE)
     parser.add_argument("--tl-setup", type=Path, default=tl_cli.DEFAULT_SETUP_FILE)

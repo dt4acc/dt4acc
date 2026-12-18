@@ -39,7 +39,7 @@ import sys
 from importlib.resources import files
 from pathlib import Path
 
-from dt4acc.config.data.querries import get_data_file
+from dt4acc.config.data.querries import configure_default_data_file
 from dt4acc.core.bl import handle_lattice
 from dt4acc.custom_tango.ioc import mexec_config, mexec_server_for_physics_engine
 
@@ -50,6 +50,9 @@ from dt4acc.custom_tango.ioc import mexec_config, mexec_server_for_physics_engin
 DATA_DIR = Path.home() / "Documents" / "dt4acc_config_data"
 
 DEFAULT_LATTICE_FILE = DATA_DIR / "R1_lat_indexed.json"
+
+# used unless DT4ACC_ACCELERATOR_SETUP_FILE is set
+DEFAULT_SETUP_FILE = DATA_DIR / "accelerator_setup.json"
 
 # generated together with the liaison / translator tables of this package
 GENERATED_SETUP_FILE = files("dt4acc").joinpath(
@@ -130,7 +133,7 @@ def main():
         )
         sys.exit(1)
 
-    setup_file = get_data_file()
+    setup_file = configure_default_data_file(DEFAULT_SETUP_FILE)
     if not setup_file.exists():
         print(f"ERROR: Device database not found: {setup_file}", file=sys.stderr)
         print(
