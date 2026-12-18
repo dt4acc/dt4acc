@@ -11,7 +11,9 @@ Property name conventions (must match ElementPropertyInterface.handles_property(
     Sextupole   → "main_strength"  (MainStrengthForSextupole  → H / PolynomB[2])
     Octupole    → "B4"             (Multipole(normal, 4)       → PolynomB[3])
     H-steerer   → "B1"            (Multipole normal order 1   → PolynomB[0])
+                  "x_kick"        on an at.Corrector          → KickAngle[0]
     V-steerer   → "A1"            (Multipole skew order 1     → PolynomA[0])
+                  "y_kick"        on an at.Corrector          → KickAngle[1]
     SkewQuad    → "A2"             (Multipole(skew, 2)         → PolynomA[1])
     Cavity      → "frequency"     (Frequency                  → obj.Frequency)
 
@@ -181,13 +183,20 @@ _CONTROLLED_TYPES = {
 }
 
 
-def _magnet_entries(infos, yp: YellowPages, name_to_uuid: dict):
+def _magnet_entries(infos, yp: YellowPages, name_to_uuid: dict, elements: dict = None):
     """(info, device property, host element, lattice property) of the magnets
 
     The controlled types, and the main dipoles ("Bend": their devices read
     and write their main_strength, the bending field, unchanged by the
     integrated strengths).
+
+    ``elements``: the lattice's {name: element} (at_integrated_strength.
+    elements_by_name), or None. A steerer hosted by an ``at.Corrector`` then
+    addresses its kick angle, x_kick / y_kick, instead of B1 / A1 (see
+    at_integrated_strength.corrector_kick_property); without the lattice,
+    B1 / A1.
     """
+    elements = elements or {}
     for info in infos:
         if info.type == "Bend":
             host = name_to_uuid.get(info.name, info.name)
@@ -195,15 +204,20 @@ def _magnet_entries(infos, yp: YellowPages, name_to_uuid: dict):
             continue
         if info.type not in _CONTROLLED_TYPES:
             continue
-        dev_prop = _lattice_property(info.name, yp)  # device exposes same name as proxy
+        host = _host_element_name(info.name, yp, name_to_uuid)
         lat_prop = _lattice_property(info.name, yp)  # proxy property name
-        yield info, dev_prop, _host_element_name(info.name, yp, name_to_uuid), lat_prop
+        kick_prop = at_integrated_strength.corrector_kick_property(elements.get(host), lat_prop)
+        if kick_prop is not None:
+            lat_prop = kick_prop
+        # the device exposes the same name as the proxy: it sends its
+        # commands with it (lattice_properties_for_device)
+        yield info, lat_prop, host, lat_prop
 
 
 # ---------------------------------------------------------------------------
 # build_managers
 # ---------------------------------------------------------------------------
-def build_managers(strength_factors: dict = None):
+def build_managers(strength_factors: dict = None, acc=None):
     """
     Build and return (yp, lm, tm) for the SOLEIL II design-view twin.
 
@@ -212,8 +226,14 @@ def build_managers(strength_factors: dict = None):
     Unit conversions are linear, no energy dependence: slope 1, but for the
     magnets ``strength_factors`` {(element, lattice property): factor}
     (integrated strengths, see strength_factors_from_lattice).
+
+    ``acc``: the twin's lattice, or None. With it, the steerers hosted by an
+    ``at.Corrector`` address x_kick / y_kick, their slope from
+    at_integrated_strength.kick_factor (with or without integrated
+    strengths); without it, every steerer addresses B1 / A1.
     """
     strength_factors = strength_factors or {}
+    elements = at_integrated_strength.elements_by_name(acc) if acc is not None else {}
     yp = soleil_yellow_pages()
     infos = magnet_infos_from_db()
     cavity_names = _get_cavity_names()
@@ -239,7 +259,7 @@ def build_managers(strength_factors: dict = None):
     # All magnets — device property → lattice element property
     # The device property name is what the Tango device exposes (e.g. "main_strength")
     # The lattice property name is what the proxy handles (e.g. "main_strength", "B4", "A2")
-    magnet_entries = list(_magnet_entries(infos, yp, name_to_uuid))
+    magnet_entries = list(_magnet_entries(infos, yp, name_to_uuid, elements))
     for info, dev_prop, host, lat_prop in magnet_entries:
         inverse_lut[
             DevicePropertyID(device_name=info.name, property=dev_prop)
@@ -303,8 +323,15 @@ def build_managers(strength_factors: dict = None):
 
     # All magnets — same set as inverse_lut
     for info, dev_prop, host, lat_prop in magnet_entries:
-        # device = factor * lattice: 1, or the integrated strength factor
-        factor = strength_factors.get((host, lat_prop), 1.0)
+        # device = factor * lattice: 1, or the integrated strength factor;
+        # an at.Corrector's kick angle: its own factor, with or without
+        # integrated strengths
+        if lat_prop in ("x_kick", "y_kick"):
+            factor = at_integrated_strength.kick_factor(
+                elements[host], lat_prop, at_integrated_strength.enabled()
+            )
+        else:
+            factor = strength_factors.get((host, lat_prop), 1.0)
         translator_lut[ConversionID(
             LatticeElementPropertyID(element_name=host, property=lat_prop),
             DevicePropertyID(device_name=info.name, property=dev_prop),
@@ -360,22 +387,26 @@ def build_managers(strength_factors: dict = None):
     return yp, lm, tm
 
 
-def strength_factors_from_lattice() -> dict:
+def strength_factors_from_lattice(acc=None) -> dict:
     """The magnets' integrated strength factors, from the lengths of their
-    lattice elements (the twin's lattice file), if enabled
+    lattice elements (``acc``, else the twin's lattice file), if enabled
     (DT4ACC_INTEGRATED_STRENGTH=1), else none: the magnets publish the
     lattice coefficients."""
     if not at_integrated_strength.enabled():
         return {}
-    _, lm, _ = build_managers()
+    if acc is None:
+        acc = lattice_loader.load()
+    _, lm, _ = build_managers(acc=acc)
     lat_ids = [lat_p for elem in lm.inverse_lut.lut for lat_p in elem.lat_ids]
-    return at_integrated_strength.strength_factors(lattice_loader.load(), lat_ids)
+    return at_integrated_strength.strength_factors(acc, lat_ids)
 
 
 @functools.lru_cache(maxsize=1)
 def load_managers():
-    """Cached entry point."""
-    return build_managers(strength_factors_from_lattice())
+    """Cached entry point: the twin's lattice is loaded once, for the
+    integrated strength factors and the steerers hosted by an at.Corrector"""
+    acc = lattice_loader.load()
+    return build_managers(strength_factors_from_lattice(acc), acc=acc)
 
 
 if __name__ == "__main__":

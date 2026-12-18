@@ -150,6 +150,8 @@ def _default_lattice_values() -> dict:
         "main_strength": 0.0,
         "A1": 0.0,
         "B1": 0.0,
+        "x_kick": 0.0,
+        "y_kick": 0.0,
         "A2": 0.0,
         "B2": 0.0,
         "B3": 0.0,
