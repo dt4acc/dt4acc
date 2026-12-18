@@ -50,7 +50,7 @@ from dt4acc.custom_tango.ioc.devices.tango_device_setup import (
 )
 from dt4acc.custom_tango.ioc.devices.virtual_devices import RING_SIM_DEV
 from dt4acc.custom_tango.ioc.devices.server_grouping import server_for
-from dt4acc.custom_tango.ioc import single_server
+from dt4acc.custom_tango.ioc import mexec_config, single_server
 from dt4acc.core.utils.logger import get_logger
 
 
@@ -419,6 +419,21 @@ class _ShutdownSignals:
 # Main
 # ---------------------------------------------------------------------------
 
+def _use_a_free_port_if_reserved() -> None:
+    """Windows: the MexecService on a free port when Windows has reserved its port
+    (mexec_config.free_port_if_reserved). Set before any child process starts: the
+    spawned ones (MexecService, servers) read it from DT4ACC_MEXEC_PORT."""
+    port = mexec_config.free_port_if_reserved(mexec_config._MANAGER_PORT)
+    if port != mexec_config._MANAGER_PORT:
+        logger.warning(
+            "MexecService port %d is reserved by Windows (Hyper-V / WSL / Docker, see "
+            "'netsh interface ipv4 show excludedportrange protocol=tcp'): using the free port %d. "
+            "Give another one with --port to choose it.", mexec_config._MANAGER_PORT, port,
+        )
+        mexec_config._MANAGER_PORT = port
+    os.environ[mexec_config.MEXEC_PORT_ENV] = str(mexec_config._MANAGER_PORT)
+
+
 def main():
     """Run the twin until SIGTERM / SIGINT, or until a child process dies.
 
@@ -427,6 +442,7 @@ def main():
     exiting. Exit code: 0 after a signal, 1 when a child process failed.
     """
     os.environ.setdefault("TANGO_HOST", "localhost:10000")
+    _use_a_free_port_if_reserved()
 
     stop_evt = threading.Event()
     signals = _ShutdownSignals(stop_evt)
