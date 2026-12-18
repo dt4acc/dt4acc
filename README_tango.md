@@ -25,7 +25,7 @@ src/dt4acc/custom_facility/soleil/run_soleil_twin.py  ← SOLEIL launch script (
             ├── MexecService  (mp.Process, daemon)
             │     Loads the AT lattice once from a .m file.
             │     Runs TranslatingCommandExecutionEngine (mexec).
-            │     Exposes SyncMexecProxy via TCP socket (port 50200).
+            │     Exposes SyncMexecProxy via TCP socket (port 50200, see DT4ACC_MEXEC_PORT).
             │
             ├── TangoServerProcess × N  (SOLEIL: one per cell, e.g. DT4ACCTwin/AN01)
             │     Each connects to MexecService and asks it what it needs
@@ -332,6 +332,7 @@ twin for now, with it every process would draw the same numbers (todo: a stream 
 | `DT4ACC_OPERATION_MODES` | `~/Documents/dt4acc_config_data/operation_modes.yaml` | Operation modes file (`--modes`) |
 | `DT4ACC_TANGO_SERVER_GROUPING` | `family`; `cell` for the SOLEIL twins | Devices per server process: `cell` (an arc and its straight section, `DT4ACCTwin/AN01`), `domain` (`DT4ACCTwin/AN01-AR`) or `family` (`AN01-AR/EM-COR`, the former grouping). `cell` fits SOLEIL's names only: elsewhere the part of the domain before `-` can be the whole machine. Changing it needs a new Tango database (`--force-kill-db`): a twin started with another grouping than the database's stops with an error, as one whose devices are not registered |
 | `DT4ACC_TANGO_START_BATCH_SIZE` | `0` | Servers started together (`0`: all at once); `1` (one at a time, slower) only as a fallback if a start fails |
+| `DT4ACC_MEXEC_PORT` | `50200` (`--port`) | MexecService port. On Windows, a port Windows has reserved for Hyper-V / WSL / Docker (`netsh interface ipv4 show excludedportrange protocol=tcp`, WinError 10013) is replaced by a free one, logged by the launcher |
 
 ### Startup footprint
 
