@@ -32,8 +32,9 @@ def build_args_parser():
     )
     parser.add_argument(
         "--tango-host",
-        default=os.environ.get("DT4ACC_TANGO_HOST", "localhost:10000"),
-        help="Tango database host:port (default: localhost:10000)",
+        default=os.environ.get("DT4ACC_TANGO_HOST") or os.environ.get("TANGO_HOST") or "localhost:10000",
+        help="Tango database host:port; overrides TANGO_HOST"
+             " (default: DT4ACC_TANGO_HOST, else TANGO_HOST, else localhost:10000)",
     )
     parser.add_argument(
         "--heartbeat-period",
@@ -58,6 +59,15 @@ def build_args_parser():
 
 def parse_args():
     return build_args_parser().parse_args()
+
+
+def apply_tango_host(args):
+    """--tango-host wins over an inherited TANGO_HOST, for this process and its children.
+
+    Call it before the first tango.Database() / DeviceProxy: cpptango reads
+    TANGO_HOST when it first connects to the database.
+    """
+    os.environ["TANGO_HOST"] = args.tango_host
 
 
 def standard_setup_from_environment():
