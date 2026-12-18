@@ -1,36 +1,37 @@
 #!/usr/bin/env python3
 """
-run_maxiv_twin.py
+run_soleil_twin.py
 ==================
 
 Launch script for the SOLEIL digital twin TANGO server.
 
 Usage
 -----
-    python scripts/soleil/run_maxiv_twin.py [--lattice PATH] [--port PORT]
+    dt4acc_soleil (--lattice PATH | --mode NAME [--modes FILE])
+        --accelerator-setup-file CATALOGUE [--tango-host HOST:PORT] [--port PORT]
+    dt4acc_soleil --list-modes
+
+An operation mode (#81, :mod:`dt4acc.core.bl.operation_modes`) names a
+lattice of a known set; to change the mode, start the twin again.
+
+There is no default lattice and no default catalogue. The device catalogue
+(--accelerator-setup-file) is always given, with or without a mode, and must
+match the lattice, e.g. from the soleil-ii-lattice conda package:
+lattices["<STEM>.m"] and configurations["dt4acc/<STEM>_dt4acc_tango_pc-family.json"].
 
 All SOLEIL-specific configuration is set here before handing off to the
 generic server_manager. The server_manager itself has no hardcoded paths.
 
-Directory layout
-----------------
-    scripts/
-        soleil/
-            run_maxiv_twin.py      ← this file
-    src/
-        dt4acc/
-            custom_tango/
-                ioc/
-                    server_manager.py
-
-Environment variables (all optional, CLI args take precedence)
---------------------------------------------------------------
-    DT4ACC_LATTICE_FILE   Path to the SOLEIL AT lattice .m file
-    DT4ACC_TANGO_HOST     Tango database host:port  (default: localhost:10000)
-    DT4ACC_VIEW           Design or Device view (default: design)
-    DT4ACC_INTEGRATED_STRENGTH  "1" (default): the magnets publish integrated
-                          strengths (see custom_facility.model.at_integrated_strength),
-                          "0": the lattice coefficients
+Environment variables (CLI args take precedence)
+------------------------------------------------
+    DT4ACC_LATTICE_FILE            Path to the SOLEIL AT lattice (.m or .json), without --mode
+    DT4ACC_ACCELERATOR_SETUP_FILE  Path to the dt4acc device catalogue (JSON)
+    DT4ACC_OPERATION_MODES         The operation modes file (default of --modes)
+    DT4ACC_TANGO_HOST              Tango database host:port  (default: localhost:10000)
+    DT4ACC_VIEW                    Design or Device view (default: design)
+    DT4ACC_INTEGRATED_STRENGTH     "1" (default): the magnets publish integrated
+                                   strengths (see custom_facility.model.at_integrated_strength),
+                                   "0": the lattice coefficients
 
 In the design view the command execution engine runs in the device view
 (DT4ACC_ENGINE_VIEW=device): the magnet devices write and read by their
@@ -43,8 +44,13 @@ from pathlib import Path
 
 
 
-from dt4acc.custom_facility.soleil.utils.command_line_interface import display_setup_from_args, parse_args
-from dt4acc.core.bl import handle_lattice
+from dt4acc.custom_facility.soleil.utils.command_line_interface import (
+    apply_input_files,
+    check_input_files,
+    display_setup_from_args,
+    parse_args,
+)
+from dt4acc.core.bl import handle_lattice, operation_modes
 from dt4acc.custom_facility.model import at_integrated_strength
 from dt4acc.custom_tango.ioc import mexec_config, mexec_server_for_physics_engine
 from dt4acc.custom_tango.ioc import server_manager
@@ -77,15 +83,16 @@ def _soleil_load_managers():
 
 def main():
     args = parse_args()
-
-    if not args.lattice.exists():
-        print(f"ERROR: Lattice file not found: {args.lattice}", file=sys.stderr)
-        sys.exit(1)
+    check_input_files(args)
 
     print("Starting SOLEIL Digital Twin (all servers)")
     display_setup_from_args(args)
     os.environ["TANGO_HOST"] = args.tango_host
-    os.environ["DT4ACC_LATTICE_FILE"] = str(args.lattice)
+    # before anything reads the catalogue (dt4acc.config.data.querries); the
+    # lattice as a full path: the ring simulator device shows it
+    apply_input_files(args)
+    # the operation mode (#81), shown by the ring simulator device
+    os.environ[operation_modes.MODE_ENV] = args.operation_mode.name if args.operation_mode else ""
     os.environ["DT4ACC_LOAD_MANAGERS"] = (
         "dt4acc.custom_facility.soleil.liasion_translator_setup:load_managers"
     )

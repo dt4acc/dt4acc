@@ -125,8 +125,10 @@ def test_only_the_injection_twin_injects_on_demand(monkeypatch):
         build_args_parser, ring_env, tl_env)
 
     monkeypatch.setenv("DT4ACC_SINGLE_PASS", "1")
-    args = build_args_parser().parse_args([])
+    # the ring's inputs have no default
+    args = build_args_parser().parse_args(["--ring-lattice", "ring.m", "--ring-setup", "ring.json"])
     ring, tl = ring_env(args), tl_env(args)
+    assert ring["DT4ACC_ACCELERATOR_SETUP_FILE"] == "ring.json"
     assert ring["DT4ACC_TBT_ON_DEMAND"] == "1" and "DT4ACC_SINGLE_PASS" not in ring
     assert tl["DT4ACC_SINGLE_PASS"] == "1" and "DT4ACC_TBT_ON_DEMAND" not in tl
 
