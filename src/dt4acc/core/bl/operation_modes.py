@@ -7,7 +7,6 @@ with the other mode. The settings are then the new lattice's values.
 
 The modes are listed in a YAML (or JSON) file, kept with the facility's data::
 
-    default: nominal
     modes:
       nominal:
         lattice: ring_nominal.m
@@ -19,7 +18,10 @@ The modes are listed in a YAML (or JSON) file, kept with the facility's data::
 
 ``accelerator_setup`` (optional): the device catalogue that goes with the mode's
 lattice, for lattices whose elements or devices differ. Relative paths are found
-next to the modes file.
+next to the modes file. The file is read as UTF-8.
+
+There is no default mode: the twin runs a mode only when one is named
+(``--mode``), else the lattice given to it.
 
 Environment variables:
 
@@ -49,17 +51,12 @@ class OperationMode:
 
 @dataclass(frozen=True)
 class OperationModes:
-    """the modes of a modes file; ``default``: the mode taken when none is asked for"""
+    """the modes of a modes file"""
     modes: Dict[str, OperationMode]
-    default: Optional[str] = None
 
-    def select(self, name: Optional[str] = None) -> OperationMode:
-        """the mode ``name``, else the default one; a name not in the file is refused,
-        the message lists the known ones; an empty name is refused, not taken as the default"""
-        if name is None:
-            name = self.default
-        if name is None:
-            raise ValueError(f"no operation mode asked for and no default; known: {self.names()}")
+    def select(self, name: str) -> OperationMode:
+        """the mode ``name``; a name not in the file, or an empty one, is refused, the
+        message lists the known ones"""
         try:
             return self.modes[name]
         except KeyError:
@@ -69,13 +66,12 @@ class OperationModes:
         return list(self.modes)
 
     def describe(self) -> str:
-        """one line per mode, the default marked"""
+        """one line per mode"""
         lines = []
         for mode in self.modes.values():
-            mark = " (default)" if mode.name == self.default else ""
             text = f": {mode.description}" if mode.description else ""
             files = ", ".join(str(f) for f in (mode.lattice, mode.accelerator_setup) if f is not None)
-            lines.append(f"{mode.name}{mark}{text} [{files}]")
+            lines.append(f"{mode.name}{text} [{files}]")
         return "\n".join(lines)
 
 
@@ -101,7 +97,7 @@ def load_operation_modes(path: Path) -> OperationModes:
     """the modes listed in ``path`` (YAML or JSON); anything malformed is refused
     with a ValueError that names the file and the mode"""
     path = Path(path)
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")  # not the platform's (Windows: cp1252)
     try:
         data = json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
     except (ValueError, yaml.YAMLError) as exc:
@@ -126,13 +122,9 @@ def load_operation_modes(path: Path) -> OperationModes:
         elif not isinstance(description, str):
             raise ValueError(f"{path}: mode {name!r}: description {description!r} is not a text")
         modes[name] = OperationMode(name, lattice, description, accelerator_setup)
-
-    default = data.get("default")
-    if default is not None:
-        default = _name(default, path, "default mode")
-        if default not in modes:
-            raise ValueError(f"{path}: default mode {default!r} is not one of {list(modes)}")
-    return OperationModes(modes, default)
+    if "default" in data:
+        raise ValueError(f"{path}: there is no default mode: remove 'default', start the twin with --mode NAME")
+    return OperationModes(modes)
 
 
 def current_operation_mode() -> str:

@@ -30,8 +30,11 @@ DEFAULT_HEARTBEAT_PERIOD_S = 1.0
 # ---------------------------------------------------------------------------
 # CLI: standared arguments
 # ---------------------------------------------------------------------------
-def build_args_parser(operation_modes: bool = True):
-    """``operation_modes``: with the ring's operation modes (--mode, --modes, --list-modes)"""
+def build_args_parser(operation_modes: bool = True, default_lattice: Optional[Path] = None,
+                      default_accelerator_setup: Optional[Path] = None):
+    """``operation_modes``: with the ring's operation modes (--mode, --modes, --list-modes);
+    ``default_lattice``, ``default_accelerator_setup``: a twin with default files (TL2: the
+    line's), named in the help; the ring has none"""
     parser = argparse.ArgumentParser(
         description="Launch the SOLEIL digital twin TANGO server"
     )
@@ -39,16 +42,21 @@ def build_args_parser(operation_modes: bool = True):
         "--lattice",
         type=Path,
         default=None,
-        help="Path to the SOLEIL AT lattice (.m or .json). Mandatory without --mode,"
-             f" unless {LATTICE_ENV} is set; not with --mode",
+        help="Path to the AT lattice (.m or .json). "
+             + (f"Default: ${LATTICE_ENV}, else {default_lattice}" if default_lattice is not None
+                else f"Mandatory without --mode, unless {LATTICE_ENV} is set")
+             + ("; not with --mode" if operation_modes else ""),
     )
     parser.add_argument(
         "--accelerator-setup-file",
         type=Path,
         default=None,
         help="Path to the dt4acc device catalogue (accelerator_setup JSON) matching the lattice."
-             " Mandatory, unless the operation mode names its own (then not with --mode)"
-             f" or {ACCELERATOR_SETUP_ENV} is set",
+             + (f" Default: ${ACCELERATOR_SETUP_ENV}, else {default_accelerator_setup}"
+                if default_accelerator_setup is not None
+                else " Mandatory, unless the operation mode names its own (then not with --mode)"
+                f" or {ACCELERATOR_SETUP_ENV} is set" if operation_modes
+                else f" Mandatory, unless {ACCELERATOR_SETUP_ENV} is set"),
     )
     if operation_modes:
         parser.add_argument(

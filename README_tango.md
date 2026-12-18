@@ -232,7 +232,6 @@ List the modes in a YAML file, next to the facility's data
 (default `~/Documents/dt4acc_config_data/operation_modes.yaml`):
 
 ```yaml
-default: nominal
 modes:
   nominal:
     lattice: SOLEIL_II_V3635_STAB_SYM1_SB3_MULT7_4SX60_V001_Nomenclature.m
@@ -253,12 +252,13 @@ takes `--accelerator-setup-file` or `DT4ACC_ACCELERATOR_SETUP_FILE`. If it lists
 register them with the same mode before starting:
 `python -m dt4acc.custom_facility.soleil.register_devices --mode v3636 --register-devices`.
 
-Relative paths are found next to the modes file.
+Relative paths are found next to the modes file, which is read as UTF-8.
+There is no default mode: a mode is run only when named with `--mode`.
 Quote a mode name that YAML would read as something else (`"on"`, `"off"`,
 `"yes"`, `"1"`); a malformed file is refused at start, with the file and mode named.
 
 ```bash
-dt4acc_soleil --list-modes                    # the modes, the default marked
+dt4acc_soleil --list-modes                    # the modes
 dt4acc_soleil --mode errors_seed_1 --accelerator-setup-file "$CATALOGUE"   # that mode's lattice
 dt4acc_soleil --modes /path/modes.yaml --mode nominal --accelerator-setup-file "$CATALOGUE"
 dt4acc_soleil --mode v3636                    # lattice and catalogue from the mode
@@ -331,7 +331,7 @@ twin for now, with it every process would draw the same numbers (todo: a stream 
 | `DT4ACC_VIEW` | `design` | Command view (`design` or `device`) |
 | `DT4ACC_OPERATION_MODES` | `~/Documents/dt4acc_config_data/operation_modes.yaml` | Operation modes file (`--modes`) |
 | `DT4ACC_TANGO_SERVER_GROUPING` | `family`; `cell` for the SOLEIL twins | Devices per server process: `cell` (an arc and its straight section, `DT4ACCTwin/AN01`), `domain` (`DT4ACCTwin/AN01-AR`) or `family` (`AN01-AR/EM-COR`, the former grouping). `cell` fits SOLEIL's names only: elsewhere the part of the domain before `-` can be the whole machine. Changing it needs a new Tango database (`--force-kill-db`): a twin started with another grouping than the database's stops with an error, as one whose devices are not registered |
-| `DT4ACC_TANGO_START_BATCH_SIZE` | `0` | Servers started together (`0`: all at once) |
+| `DT4ACC_TANGO_START_BATCH_SIZE` | `0` | Servers started together (`0`: all at once); `1` (one at a time, slower) only as a fallback if a start fails |
 
 ### Startup footprint
 

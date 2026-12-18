@@ -80,8 +80,11 @@ kit = [
 test = [
     "pytest",
     "pytest-asyncio",
-    # a Tango database for the tests, in memory
-    "pytango-db"
+]
+# the Tango tests' own database, in memory; apart from 'test', which the EPICS-only
+# workflows install: it pulls pytango. 0.9.0: earlier ones are far slower
+tango-test = [
+    "pytango-db>=0.9.0"
 ]
 [project.scripts]
 dt4acc_bessyii = "dt4acc.custom_facility.bessyii.run_bessyii_twin:run"

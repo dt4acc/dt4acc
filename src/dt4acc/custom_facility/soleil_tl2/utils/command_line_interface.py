@@ -19,7 +19,9 @@ LOAD_MANAGERS = "dt4acc.custom_facility.soleil_tl2.liasion_translator_setup:load
 
 def build_args_parser():
     # the operation modes are the ring's
-    parser = soleil_cli.build_args_parser(operation_modes=False)
+    parser = soleil_cli.build_args_parser(
+        operation_modes=False, default_lattice=DEFAULT_LATTICE_FILE, default_accelerator_setup=DEFAULT_SETUP_FILE
+    )
     parser.description = "Launch the SOLEIL TL2 digital twin TANGO server"
     parser.add_argument(
         "--twiss-in",
