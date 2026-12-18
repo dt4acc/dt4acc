@@ -31,7 +31,7 @@ Todo: revisit the conversion of the BPM data (m -> mm by a fixed factor,
       objects there too, as for the supplies and magnets?
 """
 import threading
-from typing import Callable, Dict, List, Sequence
+from typing import TYPE_CHECKING, Callable, Dict, List, Sequence
 
 import numpy as np
 
@@ -47,7 +47,8 @@ from dt4acc.core.bl.turn_by_turn import (
     ring_monitors,
 )
 from dt4acc.core.utils.logger import get_logger
-from dt4acc_lib.pyat_simulator.simulator_backend import SimulatorBackend
+if TYPE_CHECKING:  # pyAT: only the MexecService builds a TurnByTurnService
+    from dt4acc_lib.pyat_simulator.simulator_backend import SimulatorBackend
 
 logger = get_logger()
 
@@ -55,7 +56,7 @@ logger = get_logger()
 M2MM = 1e3
 
 
-def ring_bpm_ids(backend: SimulatorBackend) -> List[str]:
+def ring_bpm_ids(backend: "SimulatorBackend") -> List[str]:
     """the device database's BPMs (lattice element ids) that are in the lattice,
     in ring order; without any (or without a device database): the lattice's monitors"""
     try:
@@ -84,7 +85,7 @@ class TurnByTurnService:
     ``generation`` counts the results: it changes only when tracked again.
     """
 
-    def __init__(self, backend: SimulatorBackend):
+    def __init__(self, backend: "SimulatorBackend"):
         self.tbt = RingTurnByTurn(backend, ring_bpm_ids(backend), offset=DEFAULT_OFFSET, n_turns=DEFAULT_TURNS)
         self._latest = LatestTurnByTurn(self.tbt)
         self.generation = 0

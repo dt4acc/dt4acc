@@ -48,10 +48,10 @@ from dt4acc.custom_facility.soleil.utils.command_line_interface import (
     display_setup_from_args,
     parse_args,
 )
-from dt4acc.core.bl import handle_lattice
-from dt4acc.custom_facility.model import at_integrated_strength
-from dt4acc.custom_tango.ioc import mexec_config, mexec_server_for_physics_engine
-from dt4acc.custom_tango.ioc import server_manager
+
+# The launcher's other modules (lattice, MexecService, server manager) are
+# imported in main(): on Windows every device-server process is spawned and
+# re-imports this module as __mp_main__, and must not load pyAT for it.
 
 # ---------------------------------------------------------------------------
 # Resolve paths — script lives at scripts/soleil/, src is two levels up
@@ -80,6 +80,15 @@ def _soleil_load_managers():
 # ---------------------------------------------------------------------------
 
 def main():
+    # one Tango server per cell (ANxx-AR + ANxx-SD), unless DT4ACC_TANGO_SERVER_GROUPING is set
+    from dt4acc.custom_tango.ioc.devices.server_grouping import default_grouping
+
+    default_grouping("cell")
+    from dt4acc.core.bl import handle_lattice
+    from dt4acc.custom_facility.model import at_integrated_strength
+    from dt4acc.custom_tango.ioc import mexec_client, mexec_config, mexec_server_for_physics_engine
+    from dt4acc.custom_tango.ioc import server_manager
+
     args = parse_args()
 
     if not args.lattice.exists():
@@ -108,7 +117,7 @@ def main():
     mexec_server_for_physics_engine.LOAD_MANAGERS_FN = _soleil_load_managers
     server_manager.HEARTBEAT_PERIOD  = args.heartbeat_period
     mexec_config._MANAGER_PORT = args.port
-    mexec_server_for_physics_engine.EXPECTED_VIEW = args.view
+    mexec_client.set_expected_view(args.view)
 
     server_manager.main()
 
