@@ -135,9 +135,6 @@ cleaned up.
 # Activate your virtualenv
 source venv_acc/bin/activate
 
-# The full SOLEIL II lattice: start the device servers one by one
-export DT4ACC_TANGO_START_BATCH_SIZE=1
-
 # Lattice and catalogue are mandatory (or DT4ACC_LATTICE_FILE / DT4ACC_ACCELERATOR_SETUP_FILE)
 dt4acc_soleil --lattice "$LATTICE" --accelerator-setup-file "$CATALOGUE"
 # same as: python -m dt4acc.custom_facility.soleil.run_soleil_twin ...
@@ -330,7 +327,7 @@ twin for now, with it every process would draw the same numbers (todo: a stream 
 | `DT4ACC_LATTICE_FILE` | none (mandatory without `--mode` or `--lattice`) | AT lattice file path |
 | `DT4ACC_ACCELERATOR_SETUP_FILE` | none (mandatory unless `--accelerator-setup-file` or a mode with its own `accelerator_setup`) | dt4acc device catalogue |
 | `DT4ACC_TANGO_HOST` | `localhost:10000` | Overrides `--tango-host` |
-| `DT4ACC_TANGO_START_BATCH_SIZE` | `0` (all at once) | Servers started together; `1` for the full SOLEIL II lattice |
+| `DT4ACC_TANGO_START_BATCH_SIZE` | `0` (all at once) | Servers started together; `1` (one at a time, slower) only as a fallback if a start fails |
 | `DT4ACC_VIEW` | `design` | Command view (`design` or `device`) |
 | `DT4ACC_OPERATION_MODES` | `~/Documents/dt4acc_config_data/operation_modes.yaml` | Operation modes file (`--modes`) |
 

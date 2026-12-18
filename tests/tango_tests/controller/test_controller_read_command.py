@@ -35,7 +35,8 @@ SOLEIL_II_STEM = os.environ.get(
     "SOLEIL_II_LATTICE_NAME", "SOLEIL_II_V3636_sym1_SB3_mult9_v001_GMAO_Nomenclature"
 )
 
-#: nominal (x, y) chromaticity of the known lattices (pyAT get_chrom)
+#: nominal (x, y) chromaticity of the known lattices (pyAT get_chrom), by lattice file stem;
+#: another lattice is only checked for a finite chromaticity
 NOMINAL_CHROMATICITY = {
     "SOLEIL_II_V3635_STAB_SYM1_SB3_MULT7_4SX60_V001_Nomenclature": (1.688, 1.39),
     "SOLEIL_II_V3636_sym1_SB3_mult9_v001_GMAO_Nomenclature": (1.363, 3.001),
@@ -145,7 +146,7 @@ async def test_read_track(controller):
 
 
 @pytest.mark.asyncio
-async def test_read_chromaticity(controller):
+async def test_read_chromaticity(controller, soleil_inputs):
     rcmds = [ReadCommand(id="chromaticity", property="transversal")]
 
     r = await controller.trigger_read(rcmds)
@@ -154,7 +155,8 @@ async def test_read_chromaticity(controller):
     assert isinstance(chroma, Chromaticity)
     assert not math.isnan(chroma.x)
     assert not math.isnan(chroma.y)
-    expected = NOMINAL_CHROMATICITY.get(SOLEIL_II_STEM)
+    lattice, _ = soleil_inputs
+    expected = NOMINAL_CHROMATICITY.get(lattice.stem)  # the lattice loaded, not SOLEIL_II_LATTICE_NAME
     if expected is not None:
         assert (chroma.x, chroma.y) == pytest.approx(expected, abs=1e-2)
 
