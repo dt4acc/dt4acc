@@ -265,8 +265,8 @@ def _start_tango_server_process(
     still finds it."""
     evt = mp.Event()
     process = mp.Process(
-        target=single_server.main_loop,
-        args=(server_name, instance_name, evt),
+        target=_child,
+        args=(single_server.main_loop, server_name, instance_name, evt),
         name=f"tango-{server_name}-{instance_name}",
     )
     if started is not None:
@@ -327,6 +327,21 @@ SHUTDOWN_TERMINATE_GRACE_S = 5.0
 SHUTDOWN_KILL_WAIT_S = 2.0
 
 
+#: the stop signals. SIGBREAK (Windows): CTRL_BREAK_EVENT, how a process group is asked
+#: to stop there (the SOLEIL injection twin stops each of its twins so); without a
+#: handler it ends the launcher at once, without stopping its children
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM) + ((signal.SIGBREAK,) if hasattr(signal, "SIGBREAK") else ())
+
+
+def _child(target, *args):
+    """a child process (MexecService, Tango server): ``target(*args)``, CTRL_BREAK ignored.
+    CTRL_BREAK_EVENT reaches every process of the console group at once: the launcher
+    stops its children itself, in order (_stop_processes), as after SIGTERM"""
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, signal.SIG_IGN)
+    return target(*args)
+
+
 class ShutdownRequested(BaseException):
     """Raised in the main thread by the SIGTERM / SIGINT handler.
 
@@ -384,7 +399,7 @@ class _ShutdownSignals:
         self._defer = 0
 
     def install(self):
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        for signum in STOP_SIGNALS:
             signal.signal(signum, self._handle)
 
     def _handle(self, signum, _frame):
@@ -455,7 +470,7 @@ def main():
         exit_code = 0
     finally:
         stop_evt.set()
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        for signum in STOP_SIGNALS:
             signal.signal(signum, signal.SIG_IGN)
         logger.warning("Stopping %d child process(es).", len(processes))
         killed = _stop_processes(processes)
@@ -469,7 +484,8 @@ def _run(processes: list, stop_evt: threading.Event, signals: _ShutdownSignals) 
     when a child process failed; a signal raises ShutdownRequested."""
     # 1. Start MexecService
     svc_proc = mp.Process(
-        target=_run_mexec_service,
+        target=_child,
+        args=(_run_mexec_service,),
         name="mexec-service",
         daemon=True,
     )
