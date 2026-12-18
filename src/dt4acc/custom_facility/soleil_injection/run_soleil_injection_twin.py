@@ -15,6 +15,7 @@ import sys
 import time
 
 from dt4acc.custom_facility.soleil_injection.utils.command_line_interface import build_args_parser, ring_env, tl_env
+from dt4acc.custom_tango.ioc.mexec_config import free_port_if_reserved
 
 
 #: the twins stop their own processes (physics engine, Tango servers) first: what is still
@@ -104,12 +105,26 @@ def stop_processes(processes, timeout_s: float = STOP_TIMEOUT_S):
             _try(_kill, process)
 
 
+def use_free_ports_if_reserved(args) -> None:
+    """Windows: a physics engine's port that Windows has reserved (Hyper-V, WSL, Docker) is
+    replaced by a free one (``mexec_config.free_port_if_reserved``). Chosen here, before the
+    twins start: the injection device must get the port TL2's engine listens on"""
+    for name in ("ring_port", "tl_port"):
+        port = getattr(args, name)
+        free = free_port_if_reserved(port)
+        if free != port:
+            print(f"--{name.replace('_', '-')} {port} is reserved by Windows (see 'netsh interface ipv4 show "
+                  f"excludedportrange protocol=tcp'): using the free port {free}", file=sys.stderr)
+            setattr(args, name, free)
+
+
 def _exit(*_):
     sys.exit(0)  # unwinds main() to its cleanup
 
 
 def main() -> int:
     args = build_args_parser().parse_args()
+    use_free_ports_if_reserved(args)
     commands = [
         (["-m", "dt4acc.custom_facility.soleil.run_soleil_twin",
           "--lattice", str(args.ring_lattice), "--tango-host", args.tango_host,

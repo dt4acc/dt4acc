@@ -340,3 +340,32 @@ def test_launcher_passes_no_preexec_fn_on_windows(monkeypatch):
     monkeypatch.setattr(launcher.sys, "platform", "win32")
     monkeypatch.setattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
     assert launcher.popen_options() == dict(creationflags=0x200)
+
+
+def test_launcher_gives_the_free_port_to_the_twin_and_to_the_injection_device(monkeypatch):
+    """Windows: a reserved port replaced by a free one (mexec_config.free_port_if_reserved),
+    before the twins start: TL2's engine and the injection device get the same port"""
+    from types import SimpleNamespace
+
+    from dt4acc.custom_facility.soleil_injection import run_soleil_injection_twin as launcher
+
+    args = SimpleNamespace(ring_lattice="r.m", tango_host="h:1", ring_port=50200, tl_lattice="t.m",
+                           tl_twiss_in="t.json", tl_port=50210)
+    started = []
+
+    def popen(command, env=None, **_):
+        started.append((command, env))
+        return SimpleNamespace(poll=lambda: 1, pid=0)
+
+    monkeypatch.setattr(launcher, "free_port_if_reserved", lambda port: 58046 if port == 50210 else port)
+    monkeypatch.setattr(launcher, "build_args_parser", lambda: SimpleNamespace(parse_args=lambda: args))
+    monkeypatch.setattr(launcher, "ring_env", lambda _: {})
+    monkeypatch.setattr(launcher, "tl_env", lambda _: {})
+    monkeypatch.setattr(launcher.subprocess, "Popen", popen)
+    monkeypatch.setattr(launcher, "stop_processes", lambda processes: None)
+    monkeypatch.setattr(launcher.signal, "signal", lambda *a: None)
+    launcher.main()
+    (ring, _), (tl, _), (_, injection_env) = started
+    assert ring[ring.index("--port") + 1] == "50200"
+    assert tl[tl.index("--port") + 1] == "58046"
+    assert injection_env["DT4ACC_TL_MEXEC_PORT"] == "58046"
