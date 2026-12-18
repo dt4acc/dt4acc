@@ -8,7 +8,7 @@ launcher with a small ring) on a Tango database made for the test by
 installation, no `TANGO_HOST` and no facility files are needed; it takes about 15 s.
 
 ```bash
-pip install -e ".[tango,test]"
+pip install -e ".[tango,test,tango-test]"
 pytest -v tests/tango_tests/test_twin_with_test_database.py
 ```
 

@@ -23,7 +23,7 @@ import numpy as np
 import pytest
 
 tango = pytest.importorskip("tango")
-pytest.importorskip("databaseds", reason="needs pytango-db (the extra 'test')")
+pytest.importorskip("databaseds", reason="needs pytango-db (the extra 'tango-test')")
 at = pytest.importorskip("at")
 
 # for pytest-timeout, if it is installed: starting the twin takes longer than pytest.ini's limit
@@ -156,7 +156,7 @@ def twin_files(tmp_path_factory):
     for mode, k_focus in K_FOCUS.items():
         at.save_json(small_ring(k_focus), str(path / f"{mode}.json"))
     (path / "modes.yaml").write_text(
-        "default: nominal\nmodes:\n  nominal: nominal.json\n"
+        "modes:\n  nominal: nominal.json\n"
         f"  {MODE}:\n    lattice: {MODE}.json\n    accelerator_setup: devices_{MODE}.json\n"
     )
     (path / f"devices_{MODE}.json").write_text(json.dumps(device_list()))
