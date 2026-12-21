@@ -203,6 +203,34 @@ def wait_for(condition, timeout_s: float, what: str, still_possible=lambda: True
     raise AssertionError(f"{what}: not within {timeout_s:.0f} s (last error: {last})")
 
 
+def _own_process_group() -> dict:
+    """Popen options: the twin's launcher and its servers as one process group, to be
+    stopped together (Windows has neither start_new_session nor os.killpg)"""
+    if sys.platform == "win32":
+        return dict(creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    return dict(start_new_session=True)
+
+
+def _stop_process_group(process: subprocess.Popen) -> None:
+    """the launcher and its servers: Windows asks the group to stop (CTRL_BREAK_EVENT,
+    as the twin's own stop) and kills what is left of the tree; elsewhere the group is killed"""
+    if sys.platform == "win32":
+        try:
+            process.send_signal(signal.CTRL_BREAK_EVENT)
+            process.wait(timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        # the servers may outlive the launcher
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                       check=False, capture_output=True)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait()
+
+
 @pytest.fixture(scope="module")
 def twin(registered, client, twin_files, twin_environment):
     """the running twin, used through the client"""
@@ -210,7 +238,7 @@ def twin(registered, client, twin_files, twin_environment):
     with log_file.open("w") as log:
         process = subprocess.Popen(
             twin_command("run_soleil_twin", twin_files, client.tango_host, "--port", str(free_port())),
-            env=twin_environment, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+            env=twin_environment, stdout=log, stderr=subprocess.STDOUT, **_own_process_group(),
         )
         try:
             try:
@@ -222,11 +250,7 @@ def twin(registered, client, twin_files, twin_environment):
             yield client
         finally:
             # its servers too: they are processes of the launcher's group
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
+            _stop_process_group(process)
 
 
 def test_the_modes_devices_are_registered(registered, client):
