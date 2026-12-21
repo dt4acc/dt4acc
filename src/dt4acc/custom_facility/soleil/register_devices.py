@@ -2,10 +2,11 @@
 
 Usage
 -----
-    dt4acc_soleil_register --register-devices --tango-host HOST:PORT [--lattice LATTICE]
+    dt4acc_soleil_register --register-devices --tango-host HOST:PORT
+        (--lattice LATTICE | --mode NAME [--modes FILE]) --accelerator-setup-file CATALOGUE
     python -m dt4acc.custom_facility.soleil.register_devices ...   # same
 
-Same arguments as dt4acc_soleil (run_soleil_twin). Without --register-devices,
+Same inputs as dt4acc_soleil (run_soleil_twin). Without --register-devices,
 only reports the present / missing devices. --tango-host wins over TANGO_HOST.
 """
 
@@ -15,9 +16,12 @@ import pprint
 from typing import Sequence
 
 from dt4acc.custom_facility.soleil.utils.command_line_interface import (
+    apply_input_files,
     apply_tango_host,
     build_args_parser,
+    check_input_files,
     display_setup_from_args,
+    resolve_inputs,
 )
 from dt4acc.core.bl import handle_lattice
 
@@ -46,16 +50,29 @@ def export_present_devices(trls: Sequence[str], filename: str) -> None:
         json.dump(data, fp, indent=4)
 
 
+def parse_args(argv=None):
+    """the twin's arguments plus this script's; the lattice and the catalogue are
+    found as the twin finds them: --mode, --lattice or $DT4ACC_LATTICE_FILE, and
+    --accelerator-setup-file, the mode's own catalogue or $DT4ACC_ACCELERATOR_SETUP_FILE.
+    Register with the mode the twin runs in: a mode can have a device catalogue of its own"""
+    arg_parser = build_args_parser()
+    arg_parser.add_argument("--register-devices", action="store_true")
+    arg_parser.add_argument("--export-present-devices", default="")
+    args = arg_parser.parse_args(argv)
+    resolve_inputs(arg_parser, args)
+    return args
+
+
 def main():
     # one Tango server per cell (ANxx-AR + ANxx-SD), unless DT4ACC_TANGO_SERVER_GROUPING is set
     from dt4acc.custom_tango.ioc.devices.server_grouping import default_grouping
 
     default_grouping("cell")
-    arg_parser = build_args_parser()
-    arg_parser.add_argument("--register-devices", action="store_true")
-    arg_parser.add_argument("--export-present-devices", default="")
-    args = arg_parser.parse_args()
+    args = parse_args()
+    check_input_files(args)
     display_setup_from_args(args)
+    # before the first catalogue read (dt4acc.config.data.querries)
+    apply_input_files(args)
     # before the first tango.Database(): tango_device_setup is imported below
     apply_tango_host(args)
     handle_lattice.lattice_loader.set_lattice_file(args.lattice)
