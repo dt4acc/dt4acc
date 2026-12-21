@@ -74,6 +74,62 @@ class SyncMexecProxy:
             # return math.nan
             return 0.0
 
+    # -- what the device servers would otherwise compute from load_managers() --
+    # The service already holds the liaison manager and the translation
+    # service; a device-server process asks here instead of building them,
+    # which would read the lattice and import pyAT in every server process.
+
+    def sync_device_properties(self) -> dict:
+        """device_name -> sorted list of the lattice properties it controls
+        (see mexec_client.lattice_properties_for_device)."""
+        from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import (
+            local_device_to_lattice_properties,
+        )
+        return {name: list(props) for name, props in local_device_to_lattice_properties().items()}
+
+    def sync_peek_device_value(self, element_id: str, prop: str) -> float:
+        """sync_peek(), then the lattice value converted the way a device
+        writing Command(element_id, prop) is translated: the element itself
+        gets value / share, so its readback is the lattice value translated
+        forward with the same conversion and reads back what was written.
+        Without such a conversion (design view, plain elements) the lattice
+        value is the device value."""
+        value = self.sync_peek(element_id, prop)
+        from dt4acc_lib.model.utils.identifiers import (
+            ConversionID,
+            DevicePropertyID,
+            LatticeElementPropertyID,
+        )
+        try:
+            conversion = self._translation_service().get(ConversionID(
+                lattice_property_id=LatticeElementPropertyID(element_name=element_id, property=prop),
+                device_property_id=DevicePropertyID(device_name=element_id, property=prop),
+            ))
+        except Exception:
+            return value
+        return float(conversion.forward(value))
+
+    def sync_read_device_value(self, device_id: str, prop: str):
+        """Present value of a device property from the lattice, through the
+        liaison manager and translation service (see device_values); None if
+        it can not be read or translated (e.g. design view)."""
+        from dt4acc.custom_tango.ioc.device_values import device_value
+        from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _get_load_managers
+
+        try:
+            _, lm, ts = _get_load_managers()()
+            return device_value(lm, ts, self.sync_peek, device_id, prop)
+        except Exception as exc:
+            logger.warning("sync_read_device_value(%s, %s) failed: %s", device_id, prop, exc)
+            return None
+
+    @staticmethod
+    def _translation_service():
+        from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _get_load_managers
+
+        _, _, ts = _get_load_managers()()
+        return ts
+
     def sync_trigger_read(self, rcmd_ids: Sequence[str], rcmd_properties: Sequence[str]):
         rcmds = [
             ReadCommand(id=i, property=p)

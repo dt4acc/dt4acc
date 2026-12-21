@@ -42,9 +42,15 @@ import select
 from tango import DeviceProxy, DevFailed
 
 from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _run_mexec_service, _connect_to_mexec_service
-from dt4acc.custom_tango.ioc.devices.tango_device_setup import register_all_devices, ensure_devices
+from dt4acc.custom_tango.ioc.mexec_client import fetch_device_properties
+from dt4acc.custom_tango.ioc.devices.tango_device_setup import (
+    DevicesInAnotherServer,
+    ensure_devices,
+    register_all_devices,
+)
 from dt4acc.custom_tango.ioc.devices.virtual_devices import RING_SIM_DEV
-from dt4acc.custom_tango.ioc import single_server
+from dt4acc.custom_tango.ioc.devices.server_grouping import server_for
+from dt4acc.custom_tango.ioc import mexec_config, single_server
 from dt4acc.core.utils.logger import get_logger
 
 
@@ -259,8 +265,8 @@ def _start_tango_server_process(
     still finds it."""
     evt = mp.Event()
     process = mp.Process(
-        target=single_server.main_loop,
-        args=(server_name, instance_name, evt),
+        target=_child,
+        args=(single_server.main_loop, server_name, instance_name, evt),
         name=f"tango-{server_name}-{instance_name}",
     )
     if started is not None:
@@ -274,6 +280,43 @@ def _start_tango_server_process(
     )
 
 
+def _release_tango_client() -> None:
+    """Drop this process's Tango client before the device servers are forked.
+
+    ensure_devices() talks to the Tango database, which leaves an omniORB
+    client and an open connection to sys/database/2 in this process. On Linux
+    the servers are forked: each would inherit that client and share the same
+    socket, and servers starting together then mix their database calls
+    ("Failed to connect to device sys/database/2", "A Tango process died
+    during startup"). Spawned processes (Windows) start clean, so this is
+    harmless there. Tango objects created later (the calculation heartbeat's
+    DeviceProxy) build a new client.
+    """
+    import tango
+
+    tango.ApiUtil.cleanup()
+
+
+#: the BLAS thread pools of numpy, limited to one thread in the device servers
+SERVER_BLAS_THREAD_ENVS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+
+
+def _limit_server_blas_threads() -> None:
+    """One BLAS thread in the device-server processes started from now on.
+
+    On import, numpy's BLAS commits buffers for one thread per core: about
+    240 MB of committed memory per process on a 16-core workstation. Windows
+    counts committed memory against RAM + page file even if it is never
+    touched, so 145 spawned servers needed some 39 GB and the twin could not
+    start. The servers do no linear algebra (the MexecService, started
+    before, keeps its threads): one thread brings a server down to about
+    45 MB. A value already set in the environment is kept. Forked servers
+    (Linux) share the launcher's numpy and are not affected.
+    """
+    for name in SERVER_BLAS_THREAD_ENVS:
+        os.environ.setdefault(name, "1")
+
+
 # ---------------------------------------------------------------------------
 # Shutdown: SIGTERM / SIGINT stop every child process, at any time
 # ---------------------------------------------------------------------------
@@ -282,6 +325,21 @@ def _start_tango_server_process(
 SHUTDOWN_TERMINATE_GRACE_S = 5.0
 #: seconds waited for the killed children to be reaped
 SHUTDOWN_KILL_WAIT_S = 2.0
+
+
+#: the stop signals. SIGBREAK (Windows): CTRL_BREAK_EVENT, how a process group is asked
+#: to stop there (the SOLEIL injection twin stops each of its twins so); without a
+#: handler it ends the launcher at once, without stopping its children
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM) + ((signal.SIGBREAK,) if hasattr(signal, "SIGBREAK") else ())
+
+
+def _child(target, *args):
+    """a child process (MexecService, Tango server): ``target(*args)``, CTRL_BREAK ignored.
+    CTRL_BREAK_EVENT reaches every process of the console group at once: the launcher
+    stops its children itself, in order (_stop_processes), as after SIGTERM"""
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, signal.SIG_IGN)
+    return target(*args)
 
 
 class ShutdownRequested(BaseException):
@@ -341,7 +399,7 @@ class _ShutdownSignals:
         self._defer = 0
 
     def install(self):
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        for signum in STOP_SIGNALS:
             signal.signal(signum, self._handle)
 
     def _handle(self, signum, _frame):
@@ -376,6 +434,21 @@ class _ShutdownSignals:
 # Main
 # ---------------------------------------------------------------------------
 
+def _use_a_free_port_if_reserved() -> None:
+    """Windows: the MexecService on a free port when Windows has reserved its port
+    (mexec_config.free_port_if_reserved). Set before any child process starts: the
+    spawned ones (MexecService, servers) read it from DT4ACC_MEXEC_PORT."""
+    port = mexec_config.free_port_if_reserved(mexec_config._MANAGER_PORT)
+    if port != mexec_config._MANAGER_PORT:
+        logger.warning(
+            "MexecService port %d is reserved by Windows (Hyper-V / WSL / Docker, see "
+            "'netsh interface ipv4 show excludedportrange protocol=tcp'): using the free port %d. "
+            "Give another one with --port to choose it.", mexec_config._MANAGER_PORT, port,
+        )
+        mexec_config._MANAGER_PORT = port
+    os.environ[mexec_config.MEXEC_PORT_ENV] = str(mexec_config._MANAGER_PORT)
+
+
 def main():
     """Run the twin until SIGTERM / SIGINT, or until a child process dies.
 
@@ -384,6 +457,7 @@ def main():
     exiting. Exit code: 0 after a signal, 1 when a child process failed.
     """
     os.environ.setdefault("TANGO_HOST", "localhost:10000")
+    _use_a_free_port_if_reserved()
 
     stop_evt = threading.Event()
     signals = _ShutdownSignals(stop_evt)
@@ -396,7 +470,7 @@ def main():
         exit_code = 0
     finally:
         stop_evt.set()
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        for signum in STOP_SIGNALS:
             signal.signal(signum, signal.SIG_IGN)
         logger.warning("Stopping %d child process(es).", len(processes))
         killed = _stop_processes(processes)
@@ -410,7 +484,8 @@ def _run(processes: list, stop_evt: threading.Event, signals: _ShutdownSignals) 
     when a child process failed; a signal raises ShutdownRequested."""
     # 1. Start MexecService
     svc_proc = mp.Process(
-        target=_run_mexec_service,
+        target=_child,
+        args=(_run_mexec_service,),
         name="mexec-service",
         daemon=True,
     )
@@ -425,7 +500,7 @@ def _run(processes: list, stop_evt: threading.Event, signals: _ShutdownSignals) 
             logger.error("MexecService died during startup!")
             return 1
         try:
-            _connect_to_mexec_service()
+            sync_proxy, _, _ = _connect_to_mexec_service()
             logger.warning("MexecService reachable after %.0fs", attempt * 2.0)
             break
         except Exception:
@@ -434,10 +509,24 @@ def _run(processes: list, stop_evt: threading.Event, signals: _ShutdownSignals) 
         logger.error("MexecService never became reachable.")
         return 1
 
-    # 2. Register Tango devices in DB
-    # single_server_args = register_all_devices()
-    single_server_args = ensure_devices(register_missing=False)
-    simulator_server_args = [args for args in single_server_args if args[0] == "simulator"]
+    # 2. Check the Tango devices in the DB. The device plan takes the lattice
+    # property of each device (hence the steerers' classes) from the service,
+    # which has loaded the lattice: this process does not load it again.
+    fetch_device_properties(sync_proxy)
+    del sync_proxy  # no connection to the service left to the forked servers
+    try:
+        single_server_args = ensure_devices(register_missing=False)
+    except DevicesInAnotherServer as exc:
+        logger.error("%s", exc)
+        return 1
+    if not single_server_args:
+        logger.error("No device of the twin is registered in the Tango database: register them first "
+                     "(register_devices --register-devices, or the launchers' --register-devices).")
+        return 1
+    _release_tango_client()
+    _limit_server_blas_threads()
+    # the ring simulator's server first (the calculation heartbeat targets it)
+    simulator_server_args = [args for args in single_server_args if tuple(args) == server_for(RING_SIM_DEV)]
     device_server_args = list(single_server_args.copy())
     for arg in simulator_server_args:
         device_server_args.remove(arg)
