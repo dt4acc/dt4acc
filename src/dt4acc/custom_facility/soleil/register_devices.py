@@ -2,7 +2,7 @@
 
 Usage
 -----
-    dt4acc_soleil_register --register-devices [--tango-host HOST:PORT]
+    dt4acc_soleil_register --register-devices --tango-host HOST:PORT
         (--lattice LATTICE | --mode NAME [--modes FILE]) --accelerator-setup-file CATALOGUE
     python -m dt4acc.custom_facility.soleil.register_devices ...   # same
 
@@ -71,10 +71,10 @@ def main():
     args = parse_args()
     check_input_files(args)
     display_setup_from_args(args)
-    # before the first tango.Database() (tango_device_setup is imported below)
-    # and the first catalogue read (dt4acc.config.data.querries)
-    apply_tango_host(args)
+    # before the first catalogue read (dt4acc.config.data.querries)
     apply_input_files(args)
+    # before the first tango.Database(): tango_device_setup is imported below
+    apply_tango_host(args)
     handle_lattice.lattice_loader.set_lattice_file(args.lattice)
 
     # build_device_plan()/register_all_devices() resolve each magnet's Tango

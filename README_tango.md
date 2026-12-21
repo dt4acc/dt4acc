@@ -202,8 +202,15 @@ dp.command_inout("Reset")
 
 Or from Jive: `simulator/ringsimulator/ringsimulator → Commands → Reset`.
 
-Reset reloads the nominal lattice from the `.m` file and restores all magnet
-devices to their nominal values within ~1 second.
+`Reset` clears the error and computes again on the lattice as it is; `Reinit` reloads the
+nominal lattice from its file. Both return once the physics engine has done it: about 1 s, on a
+slow machine more than Tango's default client timeout of 3 s (`dp.set_timeout_millis(10000)`).
+The magnet devices then take the lattice's values in the background. The simulator's
+`devices_refreshing` is true until all have (SOLEIL II ring, about 2000 devices: 15 s to 2
+minutes, depending on the machine). A value written to a device meanwhile is kept by that
+device. After a write through a power supply, a magnet not yet refreshed may still show its
+old setpoint; its readback is right. `devices_refresh_failed` counts the devices that may show
+an old value after the last refresh (the twin's log names them; -1: the refresh itself failed).
 
 ---
 
@@ -328,10 +335,10 @@ twin for now, with it every process would draw the same numbers (todo: a stream 
 | `DT4ACC_LATTICE_FILE` | none (mandatory without `--mode` or `--lattice`) | AT lattice file path |
 | `DT4ACC_ACCELERATOR_SETUP_FILE` | none (mandatory unless `--accelerator-setup-file` or a mode with its own `accelerator_setup`) | dt4acc device catalogue |
 | `DT4ACC_TANGO_HOST` | `localhost:10000` | Overrides `--tango-host` |
+| `DT4ACC_TANGO_START_BATCH_SIZE` | `0` (all at once) | Servers started together; `1` (one at a time, slower) only as a fallback if a start fails |
 | `DT4ACC_VIEW` | `design` | Command view (`design` or `device`) |
 | `DT4ACC_OPERATION_MODES` | `~/Documents/dt4acc_config_data/operation_modes.yaml` | Operation modes file (`--modes`) |
 | `DT4ACC_TANGO_SERVER_GROUPING` | `family`; `cell` for the SOLEIL twins | Devices per server process: `cell` (an arc and its straight section, `DT4ACCTwin/AN01`), `domain` (`DT4ACCTwin/AN01-AR`) or `family` (`AN01-AR/EM-COR`, the former grouping). `cell` fits SOLEIL's names only: elsewhere the part of the domain before `-` can be the whole machine. Changing it needs a new Tango database (`--force-kill-db`): a twin started with another grouping than the database's stops with an error, as one whose devices are not registered |
-| `DT4ACC_TANGO_START_BATCH_SIZE` | `0` | Servers started together (`0`: all at once); `1` (one at a time, slower) only as a fallback if a start fails |
 | `DT4ACC_MEXEC_PORT` | `50200` (`--port`) | MexecService port. On Windows, a port Windows has reserved for Hyper-V / WSL / Docker (`netsh interface ipv4 show excludedportrange protocol=tcp`, WinError 10013) is replaced by a free one, logged by the launcher |
 | `DT4ACC_DEVICE_VIEW_READBACK`, `DT4ACC_SUPPLY_READBACK` | unset | `1`: set by a twin's run script through `single_server.enable_device_view_readback()` / `enable_supply_readback()` (TL2, MAX IV), for its server processes; not to be set by hand |
 

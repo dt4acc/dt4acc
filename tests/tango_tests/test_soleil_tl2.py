@@ -243,3 +243,48 @@ def test_supply_follows_the_lattice_where_enabled():
     assert not_enabled == (1.5, 1.5), "not enabled: the value last set"
     assert enabled == (2.0, 2.0)
     assert setpoint == 2.0, "the setpoint clients see follows too"
+
+
+def _supply_written_through_tango() -> list:
+    """in a process of its own (one process can run only one Tango server): a supply
+    device written and read by a Tango client; the lattice gives the value back a little
+    off, as through a calibration, then changes (a write to the supply's magnet)"""
+    from types import SimpleNamespace
+
+    from tango.test_context import DeviceTestContext
+
+    from dt4acc.custom_tango.ioc import single_server
+    from dt4acc.custom_tango.ioc.devices import power_converter_device
+
+    lattice = {"value": 1.5}
+
+    async def update(cmd, reads, delayed_reads):
+        lattice["value"] = cmd.value * (1 + 1e-6)  # there and back through the calibration
+
+    single_server.read_device_value = lambda device, prop: lattice["value"]
+    single_server._supply_readback = True
+    power_converter_device.get_controller = lambda: SimpleNamespace(update=update)
+    seen = []
+    with DeviceTestContext(power_converter_device.PowerConverterDevice, device_name="test/pc/2",
+                           process=False) as supply:
+        supply.current_set = 3.0
+        seen.append((supply.current_set, supply.current_readback))
+        seen.append((supply.current_set, supply.read_attribute("current_set").w_value))
+        lattice["value"] = 4.0  # a write to its magnet
+        seen.append((supply.current_set, supply.current_readback))
+    return seen
+
+
+def test_a_supply_keeps_the_value_written_to_it():
+    """the lattice's value translated back may differ a little from the value written:
+    it must not overwrite it; a later change of the lattice is followed"""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    pytest.importorskip("tango")
+    # spawn: a new interpreter, nothing of pytest's process (and its Tango server) in it
+    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as pool:
+        written, next_read, changed = pool.submit(_supply_written_through_tango).result(timeout=120)
+    assert written == (3.0, 3.0), "the value written"
+    assert next_read == (3.0, 3.0), "also at the next read, the setpoint too"
+    assert changed == (4.0, 4.0)
