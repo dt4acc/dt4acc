@@ -393,10 +393,9 @@ def test_a_killed_launcher_takes_its_twins_with_it(tmp_path):
     import subprocess
     import sys
 
-    import psutil
-
     if sys.platform != "win32":
         pytest.skip("Windows job object")
+    psutil = pytest.importorskip("psutil")
     script = tmp_path / "launcher.py"
     script.write_text(_LAUNCHER_IN_ITS_JOB)
     launcher = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
