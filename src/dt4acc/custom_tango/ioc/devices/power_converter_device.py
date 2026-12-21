@@ -53,6 +53,7 @@ class PowerConverterDevice(Device):
         # Falls back to 0.0 if the backend does not know this PC yet.
         self._current = self._peek_initial_current()
         self._current_rb = self._current
+        self._lattice_seen = self._current  # see _follow_lattice
         self._voltage = 0.0
         sync_write_value(self, "current_set", self._current)
 
@@ -95,8 +96,7 @@ class PowerConverterDevice(Device):
     @current_set.write
     def current_set(self, value: float) -> None:
         value = float(value)
-        self._current = value
-        self._current_rb = value
+        self._written(value)
         self._async(
             get_controller().update(
                 cmd=Command(
@@ -119,17 +119,33 @@ class PowerConverterDevice(Device):
     def voltage(self) -> float:
         return self._voltage
 
+    def _written(self, value: float) -> None:
+        self._current = value
+        self._current_rb = value
+        # what the lattice gives back for it is known at the next read: the translation
+        # there and back need not return exactly the value written
+        self._lattice_seen = None
+
     def _follow_lattice(self) -> None:
         """Where enabled (single_server.enable_supply_readback): take the value
-        from the lattice, so that the supply follows writes to its magnets. The
-        value last written stays as it was when the lattice agrees with it."""
+        from the lattice, so that the supply follows writes to its magnets.
+
+        The value written to the supply stays until the lattice changes again
+        (a write to one of its magnets): the lattice's value translated back
+        may differ a little from it, and must not overwrite it."""
         from dt4acc.custom_tango.ioc.single_server import read_device_value, supply_readback_enabled
 
         if not supply_readback_enabled():
             return
         value = read_device_value(self.pc_name, "set_current")
-        if value is None or math.isclose(value, self._current, rel_tol=1e-9, abs_tol=1e-12):
+        if value is None:
             return
+        if self._lattice_seen is None:  # the first read after a write: the lattice has it
+            self._lattice_seen = value
+            return
+        if math.isclose(value, self._lattice_seen, rel_tol=1e-9, abs_tol=1e-12):
+            return
+        self._lattice_seen = value
         self._current = value
         self._current_rb = value
         sync_write_value(self, "current_set", value)

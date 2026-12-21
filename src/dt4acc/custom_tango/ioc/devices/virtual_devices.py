@@ -439,6 +439,17 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
         # tracks again only if the lattice or the settings changed
         self._tbt.request()
 
+    @attribute(dtype=bool, label="Devices refreshing",
+               description="after Reset / Reinit: the magnet devices are still being set to the lattice's values")
+    def devices_refreshing(self):
+        return get_controller().devices_refreshing
+
+    @attribute(dtype=int, label="Devices not refreshed",
+               description="after the last Reset / Reinit: magnet devices that may show an old value "
+                           "(see the twin's log); -1: the refresh itself failed")
+    def devices_refresh_failed(self):
+        return get_controller().devices_refresh_failed
+
     @command
     def Reset(self):
         """Reset the digital twin: calculations are possible now again"""

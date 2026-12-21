@@ -38,6 +38,8 @@ SETTLE_TIMEOUT_S = 30.0
 QUIET_S = 4.0                # longer than heartbeat + delayed read: no update pending
 RECOVERY_TIMEOUT_S = 120.0   # Reset / Reinit: lattice reload + full recalculation
 
+REFRESH_TIMEOUT_S = 300.0    # the magnet devices (about 2000) follow in the background
+
 
 def pytest_configure(config):
     config.addinivalue_line(
@@ -99,6 +101,8 @@ def reinit(dp_ring_sim) -> None:
     dp_ring_sim.command_inout("Reinit")
     assert wait_until(lambda: beam_ok(dp_ring_sim), timeout_s=RECOVERY_TIMEOUT_S), \
         "twin not back to ON after Reinit"
+    assert wait_until(lambda: not dp_ring_sim.devices_refreshing, timeout_s=REFRESH_TIMEOUT_S), \
+        "magnet devices still being refreshed after Reinit"
 
 
 def proxy(device_name: str):
