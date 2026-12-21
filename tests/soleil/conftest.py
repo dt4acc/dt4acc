@@ -6,8 +6,8 @@ Shared fixtures for the SOLEIL II twin tests.
 The offline tests need the SOLEIL lattice and device database; the
 integration tests need a running twin (run_soleil_twin.py, devices
 registered with register_devices.py --register-devices) and are skipped
-otherwise. Files: DT4ACC_LATTICE_FILE / DT4ACC_ACCELERATOR_SETUP_FILE, else
-~/Documents/dt4acc_config_data/.
+otherwise. Files: DT4ACC_LATTICE_FILE / DT4ACC_ACCELERATOR_SETUP_FILE (no
+default: the tests are skipped without them).
 """
 
 import json
@@ -19,9 +19,7 @@ import numpy as np
 import pytest
 
 from dt4acc.config.data.querries import get_data_file
-from dt4acc.custom_facility.soleil.utils.command_line_interface import DEFAULT_LATTICE_FILE
-
-LATTICE_FILE = Path(os.environ.get("DT4ACC_LATTICE_FILE", DEFAULT_LATTICE_FILE))
+LATTICE_FILE = Path(os.environ["DT4ACC_LATTICE_FILE"]) if os.environ.get("DT4ACC_LATTICE_FILE") else None
 SETUP_FILE = get_data_file()
 LOAD_MANAGERS = "dt4acc.custom_facility.soleil.liasion_translator_setup:load_managers"
 
@@ -119,9 +117,9 @@ def proxy(device_name: str):
 
 @pytest.fixture(scope="session")
 def soleil_files():
-    if not LATTICE_FILE.exists():
-        pytest.skip(f"SOLEIL lattice not found: {LATTICE_FILE}")
-    if not SETUP_FILE.exists():
+    if LATTICE_FILE is None or not LATTICE_FILE.exists():
+        pytest.skip(f"SOLEIL lattice not found: {LATTICE_FILE} (DT4ACC_LATTICE_FILE)")
+    if SETUP_FILE is None or not SETUP_FILE.exists():
         pytest.skip(f"device database not found: {SETUP_FILE}")
     if not any(e.get("name") == TEST_QUAD for e in setup_entries()):
         pytest.skip(f"{SETUP_FILE} is not the SOLEIL II device database")

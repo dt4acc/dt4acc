@@ -18,7 +18,10 @@ LOAD_MANAGERS = "dt4acc.custom_facility.soleil_tl2.liasion_translator_setup:load
 
 
 def build_args_parser():
-    parser = soleil_cli.build_args_parser()
+    # the operation modes are the ring's
+    parser = soleil_cli.build_args_parser(
+        operation_modes=False, default_lattice=DEFAULT_LATTICE_FILE, default_accelerator_setup=DEFAULT_SETUP_FILE
+    )
     parser.description = "Launch the SOLEIL TL2 digital twin TANGO server"
     parser.add_argument(
         "--twiss-in",
@@ -35,8 +38,9 @@ def parse_args():
 
 
 def setup_environment(args) -> None:
-    """The environment of the twin's processes; the device database: DT4ACC_ACCELERATOR_SETUP_FILE, as the ring"""
-    setup_file = os.environ.get("DT4ACC_ACCELERATOR_SETUP_FILE", str(DEFAULT_SETUP_FILE))
+    """The environment of the twin's processes; the device database: --accelerator-setup-file or
+    DT4ACC_ACCELERATOR_SETUP_FILE, as the ring, else TL2's default"""
+    setup_file = str(args.accelerator_setup_file or os.environ.get("DT4ACC_ACCELERATOR_SETUP_FILE", DEFAULT_SETUP_FILE))
     os.environ.update(
         TANGO_HOST=args.tango_host,
         DT4ACC_ACCELERATOR_SETUP_FILE=setup_file,
@@ -51,4 +55,3 @@ def setup_environment(args) -> None:
 def display_setup_from_args(args):
     soleil_cli.display_setup_from_args(args)
     print(f"  Beam entering    : {args.twiss_in}")
-    print(f"  Devices          : {os.environ.get('DT4ACC_ACCELERATOR_SETUP_FILE')}")

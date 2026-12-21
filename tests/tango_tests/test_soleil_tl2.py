@@ -6,6 +6,7 @@ uses (utils/command_line_interface), skipped without them.
 import asyncio
 import collections
 import json
+from types import SimpleNamespace
 
 import at
 import numpy as np
@@ -206,21 +207,42 @@ def test_magnet_device_readback_conversion_is_known(controlled, managers):
         assert (conversion.intercept, conversion.slope) == (0.0, 1.0)
 
 
-def test_supply_follows_the_lattice_where_enabled(monkeypatch):
-    """a supply device reads its value from the lattice, only if the twin enables it"""
+def _supply_read_through_tango() -> list:
+    """in a process of its own (one process can run only one Tango server, and
+    test_turn_by_turn.py does): a supply device read by a Tango client, with the lattice
+    changed under it; what current_set / current_readback show"""
     from tango.test_context import DeviceTestContext
 
     from dt4acc.custom_tango.ioc import single_server
     from dt4acc.custom_tango.ioc.devices.power_converter_device import PowerConverterDevice
 
     lattice = {"value": 1.5}
-    monkeypatch.setattr(single_server, "read_device_value", lambda device, prop: lattice["value"])
+    single_server.read_device_value = lambda device, prop: lattice["value"]
+    single_server._supply_readback = False
+    seen = []
     with DeviceTestContext(PowerConverterDevice, device_name="test/pc/1", process=False) as supply:
-        assert supply.current_set == 1.5, "as at start, from the lattice"
+        seen.append(supply.current_set)
         lattice["value"] = 2.0  # e.g. a write to its magnet
-        assert supply.current_set == 1.5 and supply.current_readback == 1.5, "not enabled: the value last set"
-        monkeypatch.setattr(single_server, "_supply_readback", True)
-        assert supply.current_set == 2.0 and supply.current_readback == 2.0
+        seen.append((supply.current_set, supply.current_readback))
+        single_server._supply_readback = True
+        seen.append((supply.current_set, supply.current_readback))
+        seen.append(supply.read_attribute("current_set").w_value)
+    return seen
+
+
+def test_supply_follows_the_lattice_where_enabled():
+    """a supply device reads its value from the lattice, only if the twin enables it"""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    pytest.importorskip("tango")
+    # spawn: a new interpreter, nothing of pytest's process in it
+    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as pool:
+        start, not_enabled, enabled, setpoint = pool.submit(_supply_read_through_tango).result(timeout=120)
+    assert start == 1.5, "as at start, from the lattice"
+    assert not_enabled == (1.5, 1.5), "not enabled: the value last set"
+    assert enabled == (2.0, 2.0)
+    assert setpoint == 2.0, "the setpoint clients see follows too"
 
 
 def _supply_written_through_tango() -> list:

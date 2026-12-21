@@ -81,7 +81,7 @@ def _family(name: str) -> str:
 def _magnet_devices():
     """(device name, kind) of the SOLEIL magnet devices; one per (family, kind)
     unless DT4ACC_SOLEIL_ALL_DEVICES is set."""
-    if not SETUP_FILE.exists():
+    if SETUP_FILE is None or not SETUP_FILE.exists():
         return []
     os.environ.setdefault("DT4ACC_LOAD_MANAGERS", LOAD_MANAGERS)
     try:
