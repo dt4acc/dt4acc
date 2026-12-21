@@ -24,6 +24,9 @@ data into TwissOrbitDevice / BPMManagerDevice / TuneDevice via DeviceProxy.
 """
 
 import asyncio
+import queue
+import threading
+from collections import defaultdict
 from typing import Sequence
 
 from dt4acc.core.interfaces.controller_interface import ControllerInterface
@@ -31,7 +34,7 @@ from dt4acc_lib.model.output.result import ReadTogether
 from dt4acc_lib.model.utils.command import ReadCommand, Command
 from dt4acc.core.bl.shared_event_loop import get_shared_event_loop
 from dt4acc.core.utils.logger import get_logger
-from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _connect_to_mexec_service
+from dt4acc.custom_tango.ioc.mexec_client import _connect_to_mexec_service
 
 logger = get_logger()
 
@@ -67,6 +70,162 @@ async def consume(queue: asyncio.Queue, delay: float) -> Sequence[ReadCommand]:
 # ---------------------------------------------------------------------------
 # TangoController
 # ---------------------------------------------------------------------------
+
+#: the device classes with a RefreshFromCache command
+REFRESHABLE_CLASSES = (
+    "MultipoleDevice",
+    "HorizontalSteererDevice",
+    "VerticalSteererDevice",
+    "SkewQuadDevice",
+    "CavityDevice",
+    "CavityPowerConverterDevice",
+)
+
+#: devices refreshed at the same time, each of another server
+REFRESH_WORKERS = 32
+
+
+def _timed_out(exc: Exception) -> bool:
+    """did the device's server not answer in time (rather than the device refusing)"""
+    errors = exc.args[0] if exc.args and isinstance(exc.args[0], (list, tuple)) else exc.args
+    reasons = [getattr(error, "reason", "") for error in errors]
+    return "API_DeviceTimedOut" in reasons or "API_DeviceTimedOut" in str(exc)
+
+
+class DeviceRefresh:
+    """Asks the twin's devices to take their values from the lattice again
+    (``RefreshFromCache``) in the background: about 2000 devices on the SOLEIL II
+    ring, far longer than a command may take.
+
+    Several at once (``REFRESH_WORKERS``): each reads the lattice from the physics
+    engine, which meanwhile goes on calculating, so a device may wait 1 to 2 s. One
+    after the other took 3 to 18 minutes on the ring. The devices of one server are
+    left to one worker: calls to a server at the same time open a connection each,
+    on the ring more than the process may have open files.
+
+    Only this twin's devices (its device list, ``config.data.querries``): twins
+    sharing a Tango database (the SOLEIL injection twin: TL2 and the ring) refresh
+    their own, not each other's.
+
+    A device written in the meantime keeps the new value: the write returns once the
+    lattice has it, Tango runs a device's write and its RefreshFromCache one at a
+    time, and RefreshFromCache reads the lattice.
+
+    A server that does not answer in time has its other devices skipped: each would
+    wait for the timeout too. What failed is logged and counted (``failed``).
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._requested = threading.Event()
+        self._busy = False
+        self._failed = 0
+        self._thread = None
+        self._proxies = {}  # kept: creating one asks the Tango database
+
+    @property
+    def busy(self) -> bool:
+        return self._busy
+
+    @property
+    def failed(self) -> int:
+        """devices that may show an old value after the last refresh; -1: the refresh
+        itself failed (e.g. no Tango database)"""
+        return self._failed
+
+    def request(self) -> None:
+        """Refresh all devices, without waiting; a refresh under way starts over"""
+        with self._lock:
+            self._busy = True
+            self._requested.set()
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._loop, daemon=True, name="device-refresh")
+                self._thread.start()
+
+    def _loop(self) -> None:
+        while True:
+            self._requested.wait()
+            self._requested.clear()
+            try:
+                self._refresh()
+            except Exception as exc:
+                logger.error("device refresh failed: %s", exc)
+                self._failed = -1
+            with self._lock:
+                self._busy = self._requested.is_set()
+
+    def _devices(self) -> list:
+        from tango import Database
+        from dt4acc.config.data.querries import get_controlled_elements
+
+        own = {name.lower() for m in get_controlled_elements()
+               for name in (m.get("name"), m.get("pc")) if name}
+        db = Database()
+        return [str(name) for class_name in REFRESHABLE_CLASSES
+                for name in db.get_device_exported_for_class(class_name).value_string
+                if str(name).lower() in own]
+
+    def _proxy(self, name: str):
+        from tango import DeviceProxy
+
+        if name not in self._proxies:
+            proxy = DeviceProxy(name)
+            proxy.set_timeout_millis(20000)
+            self._proxies[name] = proxy
+        return self._proxies[name]
+
+    def _refresh(self) -> None:
+        names = self._devices()
+        failed = self._refresh_in_parallel(names)
+        if failed and not self._requested.is_set():
+            # seen on the ring just after a beam loss: a few do not answer in time
+            logger.warning("device refresh: trying again: %s", failed)
+            failed = self._refresh_in_parallel(list(failed))
+        if self._requested.is_set():
+            return
+        self._failed = len(failed)
+        logger.warning("device refresh: %d devices refreshed, %d failed", len(names) - len(failed), len(failed))
+        for name, reason in failed.items():
+            logger.error("device refresh: %s may show an old value: %s", name, reason)
+
+    def _refresh_in_parallel(self, device_names) -> dict:
+        """the devices that failed: {name: reason}"""
+        servers = defaultdict(list)  # domain/family: a Tango server's devices
+        for name in device_names:
+            servers[name.rpartition("/")[0].lower()].append(name)
+        groups = queue.SimpleQueue()
+        for names in servers.values():
+            groups.put(names)
+        failed = {}
+        workers = [threading.Thread(target=self._refresh_devices, args=(groups, failed), daemon=True,
+                                    name=f"device-refresh-{k}") for k in range(min(REFRESH_WORKERS, len(servers)))]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        return failed
+
+    def _refresh_devices(self, groups, failed: dict) -> None:
+        from tango import EnsureOmniThread
+
+        with EnsureOmniThread():  # Tango client calls from a Python thread
+            while True:
+                try:
+                    names = groups.get_nowait()
+                except queue.Empty:
+                    return
+                for k, name in enumerate(names):
+                    if self._requested.is_set():
+                        return  # the lattice changed again: start over
+                    try:
+                        self._proxy(name).command_inout("RefreshFromCache")
+                    except Exception as exc:
+                        failed[name] = str(exc)
+                        if _timed_out(exc):  # the others of its server would wait as long
+                            for other in names[k + 1:]:
+                                failed[other] = f"not tried: {name} of the same server did not answer"
+                            break
+
 
 class TangoController(ControllerInterface):
     """
@@ -109,6 +268,7 @@ class TangoController(ControllerInterface):
 
         self.cmd_queue: asyncio.Queue = None  # created in start() on running loop
         self._pending_task = None
+        self._device_refresh = DeviceRefresh()
 
     def get_backend_state(self):
         return self.mexec.get_state()
@@ -163,10 +323,8 @@ class TangoController(ControllerInterface):
         logger.warning("TangoController.reset: done — recalculation queued")
 
     def _recalculate_in_background(self, what: str) -> None:
-        """Queue a fresh full calculation without waiting for it, then refresh the
-        magnet devices from the lattice (here, as before: the lattice is already
-        reloaded or kept, and a refresh left to the background could overwrite a
-        magnet written in the meantime).
+        """Queue a fresh full calculation and the refresh of the magnet devices from
+        the lattice (already reloaded or kept), without waiting for either.
 
         Reset / Reinit run in the simulator device's Tango thread, which holds the
         device's serialization monitor. The calculation's results are pushed to
@@ -192,12 +350,8 @@ class TangoController(ControllerInterface):
     def _refresh_all_magnet_devices(self) -> None:
         """
         Refresh local device attributes from the current backend lattice.
-        Bulk-refreshes this process cache, then asks exported devices that
-        support RefreshFromCache to resynchronise their own process-local state.
-
-        Only this twin's devices (its device list, ``config.data.querries``):
-        twins sharing a Tango database (the SOLEIL injection twin: TL2 and the
-        ring) refresh their own, not each other's (the ring's take about 100 s).
+        Bulk-refreshes this process' cache here (one call to the physics engine),
+        then leaves the devices' own refresh to the background.
         """
         try:
             from dt4acc.custom_tango.ioc.single_server import (
@@ -205,36 +359,19 @@ class TangoController(ControllerInterface):
             )
             sync_proxy, _, _ = _connect_to_mexec_service()
             refresh_cache_from_lattice(sync_proxy, _my_magnet_uuids, _uuid_to_prop)
-
-            from tango import Database, DeviceProxy
-            from dt4acc.config.data.querries import get_controlled_elements
-            own = {name.lower() for m in get_controlled_elements()
-                   for name in (m.get("name"), m.get("pc")) if name}
-            db = Database()
-            refreshable_classes = (
-                "MultipoleDevice",
-                "HorizontalSteererDevice",
-                "VerticalSteererDevice",
-                "SkewQuadDevice",
-                "CavityDevice",
-                "CavityPowerConverterDevice",
-            )
-            count = 0
-            for class_name in refreshable_classes:
-                dev_list = db.get_device_exported_for_class(class_name)
-                for dev_name in dev_list.value_string:
-                    if str(dev_name).lower() not in own:
-                        continue
-                    try:
-                        dp = DeviceProxy(str(dev_name))
-                        dp.set_timeout_millis(5000)
-                        dp.command_inout("RefreshFromCache")
-                        count += 1
-                    except Exception as exc:
-                        logger.debug("RefreshFromCache failed for %s: %s", dev_name, exc)
-            logger.warning("TangoController.reset: RefreshFromCache sent to %d devices", count)
         except Exception as exc:
-            logger.warning("TangoController.reset: could not refresh devices: %s", exc)
+            logger.warning("TangoController: could not refresh the cache: %s", exc)
+        self._device_refresh.request()
+
+    @property
+    def devices_refreshing(self) -> bool:
+        """True while the devices are still being refreshed after a reset / reinit"""
+        return self._device_refresh.busy
+
+    @property
+    def devices_refresh_failed(self) -> int:
+        """devices that may show an old value after the last refresh (-1: it failed)"""
+        return self._device_refresh.failed
 
     def start(self):
         return self.delegate.start()

@@ -31,7 +31,7 @@ Todo: revisit the conversion of the BPM data (m -> mm by a fixed factor,
       objects there too, as for the supplies and magnets?
 """
 import threading
-from typing import Callable, Dict, List, Sequence
+from typing import TYPE_CHECKING, Callable, Dict, List, Sequence
 
 import numpy as np
 
@@ -47,7 +47,8 @@ from dt4acc.core.bl.turn_by_turn import (
     ring_monitors,
 )
 from dt4acc.core.utils.logger import get_logger
-from dt4acc_lib.pyat_simulator.simulator_backend import SimulatorBackend
+if TYPE_CHECKING:  # pyAT: only the MexecService builds a TurnByTurnService
+    from dt4acc_lib.pyat_simulator.simulator_backend import SimulatorBackend
 
 logger = get_logger()
 
@@ -55,7 +56,7 @@ logger = get_logger()
 M2MM = 1e3
 
 
-def ring_bpm_ids(backend: SimulatorBackend) -> List[str]:
+def ring_bpm_ids(backend: "SimulatorBackend") -> List[str]:
     """the device database's BPMs (lattice element ids) that are in the lattice,
     in ring order; without any (or without a device database): the lattice's monitors"""
     try:
@@ -67,13 +68,24 @@ def ring_bpm_ids(backend: SimulatorBackend) -> List[str]:
     return ids or ring_monitors(backend)
 
 
+def _particles(values: Sequence[float]) -> np.ndarray:
+    """(n, 6): one particle or several, one after the other (``COORDINATES`` each), finite"""
+    values = np.asarray([float(v) for v in values], dtype=float)
+    n = len(COORDINATES)
+    if len(values) == 0 or len(values) % n:
+        raise ValueError(f"Inject: expected {n} values per particle ({', '.join(COORDINATES)}), got {len(values)}")
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Inject: values must be finite (particles lost before: leave them out)")
+    return values.reshape(-1, n)
+
+
 class TurnByTurnService:
     """Physics engine side: the computation and its latest result
 
     ``generation`` counts the results: it changes only when tracked again.
     """
 
-    def __init__(self, backend: SimulatorBackend):
+    def __init__(self, backend: "SimulatorBackend"):
         self.tbt = RingTurnByTurn(backend, ring_bpm_ids(backend), offset=DEFAULT_OFFSET, n_turns=DEFAULT_TURNS)
         self._latest = LatestTurnByTurn(self.tbt)
         self.generation = 0
@@ -112,15 +124,16 @@ class TurnByTurnService:
 
     def inject(self, start: Sequence[float], n_turns: int) -> Dict:
         """a shot: tracks ``start`` (absolute, ``COORDINATES``) now, against the closed orbit
-        as it is now (offset = start - closed orbit); a new result every shot"""
-        if len(start) != len(COORDINATES):
-            raise ValueError(f"start: expected {len(COORDINATES)} values ({COORDINATES}), got {len(start)}")
+        as it is now (offset = start - closed orbit); a new result every shot. ``start``:
+        one particle or several, one after the other (a bunch: offset of its centroid)"""
+        particles = _particles(start)
         with self._lock:
-            offset = np.asarray(start, dtype=float) - self.tbt.closed_orbit()
+            centre = particles.mean(axis=0)
+            offset = centre - self.tbt.closed_orbit()
             for name, value in zip(COORDINATES, offset):
                 self.tbt.set_offset(name, value)
             self.tbt.n_turns = n_turns
-            self._result = self.tbt.compute()
+            self._result = self.tbt.compute(spread=particles - centre if len(particles) > 1 else None)
             self.generation += 1
             logger.info("turn by turn: shot, %d turns tracked, generation %d", self._result.n_turns, self.generation)
             return self.summary()
@@ -168,12 +181,10 @@ class TurnByTurnFollower:
             self._wake.set()
 
     def inject(self, start: Sequence[float]) -> None:
-        """a shot: track ``start`` (absolute, ``COORDINATES``) for ``n_turns``; shots
-        that arrive while one is tracked are merged into the next"""
-        values = [float(v) for v in start]
-        if len(values) != len(COORDINATES):
-            raise ValueError(f"Inject: expected {len(COORDINATES)} values ({', '.join(COORDINATES)})")
-        self._shot = values
+        """a shot: track ``start`` (absolute, ``COORDINATES``; one particle or several,
+        one after the other) for ``n_turns``; shots that arrive while one is tracked are
+        merged into the next"""
+        self._shot = [float(v) for v in _particles(start).ravel()]
         self._wake.set()
 
     def set_offset(self, values: Sequence[float]) -> None:

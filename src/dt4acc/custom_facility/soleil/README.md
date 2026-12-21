@@ -225,6 +225,41 @@ print(tango.DeviceProxy("AN01-AR/DG-EPOS/BPM.02").XPosDDC)   # 128 turns [mm]
   act at the next shot.
 * **Beam loss** at injection: `survived` and `SumDDC` drop to 0, `XPosDDC` reads NaN.
 
+### A bunch, jitter and errors (as SOLEIL's injection loss study)
+
+By default a shot is one particle, the centroid, without errors. For injection losses as in
+SOLEIL's study (IPAC'26 WEP5008), on the same device:
+
+```python
+injection.n_particles = 1000        # a Gaussian bunch, emittances 5 / 0.5 nm rad
+injection.jitter_enabled = True     # shot to shot: booster's beam, TL2's kickers and septa
+injection.errors_enabled = True     # static: 1 % on the final triplet, roll of the quadrupoles, ...
+injection.Inject()
+print(injection.n_injected, injection.survived[-1])   # particles injected, still there at the end
+print(tango.DeviceProxy("AN01-AR/DG-EPOS/BPM.02").SumDDC)   # particles there, turn after turn
+print(injection.static_errors)      # the errors drawn, per element (JSON)
+
+injection.errors_rms = [0.05, 0.2e-3, 4.7e-4]   # e.g. 5 % on the final triplet, as the study
+injection.seed = 3                  # another pattern of static errors; also: shots reproducible
+injection.n_particles = 1           # back: one particle, as before
+injection.jitter_enabled = injection.errors_enabled = False
+```
+
+| attribute | default | what |
+|---|---|---|
+| `n_particles` | 1 | 1: the centroid; more: a Gaussian bunch matched to the beam entering TL2 |
+| `emittance` | 5e-9, 0.5e-9 | [m rad], horizontal, vertical |
+| `sigma_delta` | 0 | rms energy spread |
+| `jitter_enabled`, `jitter_rms` | off; 20 um, 2.5 urad, 2 um, 1 urad, 2e-4, 0.05 mrad | booster's beam x, x', y, y'; amplitude and roll of TL2's kickers and septa, drawn at each shot |
+| `errors_enabled`, `errors_rms` | off; 1 %, 0.2 mrad, 4.7e-4 | final triplet's gradient, quadrupoles' roll, pulsed magnets' field, drawn once from `seed` |
+| `seed` | 1 | pattern of the static errors; writing it restarts the jitter's sequence |
+| `n_injected`, `static_errors` | | read: particles injected at the last shot (not lost in TL2); the errors drawn |
+
+The errors act on the beam only: the setpoints and TL2's model stay the design ones, TL2's
+BPMs show the bunch's centroid. A shot of 1000 particles takes about 2 s with 2 turns, about
+60 s with 100 turns. No losses show up yet: the MIK, the septum's aperture and the injection
+point's geometry are still missing (#114, #77). Test: section 7. Details: [`../soleil_injection/README.md`](../soleil_injection/README.md#bunch-jitter-and-errors).
+
 Inject after a change has settled (TL2 1 to 2 s, the ring about 20 s). What moves what, in
 detail: [`../soleil_injection/README.md`](../soleil_injection/README.md).
 
@@ -239,9 +274,14 @@ orbit and optics read NaN. TL2's simulator does the same if its optics fail.
 | `Reset` | clears the error, computes again on the lattice **as it is**: first undo the cause (put the magnet back), then `Reset` |
 | `Reinit` | reloads the **nominal** lattice, sets every magnet device to its nominal value, computes again; recovers with the cause still written |
 
-Both return within seconds on TL2. On the ring `Reinit` takes about 100 s (it resets about
-2000 devices): give the client a timeout (`dp.set_timeout_millis(120000)`). The simulator
-is ON again once the optics are back (the ring: up to a minute more).
+Both return within seconds; give the client a timeout above the default 3 s
+(`dp.set_timeout_millis(10000)`). The magnet devices (about 2000 on the ring) then show the
+lattice's values as they are refreshed, on the ring within 15 s to 2 minutes: the simulator's
+`devices_refreshing` is true until all do. A value written to a device meanwhile is kept by
+that device; after a write through a power supply, a magnet not yet refreshed may still show
+its old setpoint, its readback is right. `devices_refresh_failed` counts the devices that may
+show an old value after the last refresh (named in the twin's log). The simulator is ON again
+once the optics are back (the ring: up to a minute).
 
 ## 7. Test the twin
 
@@ -251,6 +291,19 @@ at once and what at the next shot; it puts back what it changes):
 ```bash
 python scripts/soleil_injection/check_twin.py        # from a clone; in the image:
 apptainer exec soleil-injection-twin.sif python3 /twin/python/src/dt4acc/scripts/soleil_injection/check_twin.py
+```
+
+The bunch, jitter and errors (section 5), the same way, about a minute (it puts the settings
+back):
+
+```bash
+python scripts/soleil_injection/check_errors.py
+```
+
+Without a running twin, on a small line of its own (no SOLEIL data needed):
+
+```bash
+pytest tests/test_line_shot.py
 ```
 
 From a clone, with SOLEIL's files (`DT4ACC_LATTICE_FILE`, `DT4ACC_ACCELERATOR_SETUP_FILE`):
@@ -267,6 +320,8 @@ pytest tests/tango_tests/test_turn_by_turn.py    # a run of its own: it starts a
   injected beam are not machine values yet.
 * **Kickers and septa** do not act on the beam; SOLEIL II's multipole injection kicker (MIK)
   is not modelled yet (#77). Without it a realistic geometry is lost at turn 0.
+* **Errors** only of TL2 and the booster's beam (#114); the ring is the design lattice, and
+  its apertures (septum, where the beam is lost) are not modelled yet.
 * **Sums** count tracked particles, not scaled to a beam current.
 * **Supplies** (`--view device`, TL2): no current to strength data yet, the value is the
   magnet's strength.

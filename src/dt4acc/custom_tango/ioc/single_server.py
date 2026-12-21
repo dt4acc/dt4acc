@@ -24,14 +24,17 @@ from collections import defaultdict
 from typing import Sequence
 
 from dt4acc_lib.interfaces.backend.calculation_states import CalculationStates
-from dt4acc_lib.model.utils.tango_resource_locator import TangoResourceLocator
+from dt4acc.custom_tango.ioc.devices.server_grouping import server_for
 
 from dt4acc.config.data.querries import get_controlled_elements, get_unique_magnet_power_converters, get_elements_per_power_converter
 from dt4acc.config.data.querries import get_rf_cavity_uuids
 from dt4acc.core.bl.controller import Controller
 from dt4acc.custom_tango.views.view import TangoView
-from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import (
+# mexec_client, not mexec_server_for_physics_engine: a device-server process
+# must not import pyAT nor read the lattice (it asks the MexecService)
+from dt4acc.custom_tango.ioc.mexec_client import (
     _connect_to_mexec_service,
+    fetch_device_properties,
     lattice_properties_for_device,
     translated_design_view,
 )
@@ -141,8 +144,12 @@ _nominal_cache: dict = {}           # uuid -> {property: value}
 _my_magnet_uuids: list = []         # UUIDs of elements in this server process
 _uuid_to_prop: dict = {}            # uuid -> lattice properties
 _sync_proxy = None                  # MexecService proxy for live reads
-_device_view = False                # True only in device view
-_supply_readback = False            # True: supplies read their value from the lattice
+#: the switches below go through the environment too: a server process spawned (Windows)
+#: does not see what the launcher set in this module, it imports it again
+DEVICE_VIEW_READBACK_ENV = "DT4ACC_DEVICE_VIEW_READBACK"
+SUPPLY_READBACK_ENV = "DT4ACC_SUPPLY_READBACK"
+_device_view = os.environ.get(DEVICE_VIEW_READBACK_ENV) == "1"   # True only in device view
+_supply_readback = os.environ.get(SUPPLY_READBACK_ENV) == "1"    # True: supplies read their value from the lattice
 
 
 def _default_lattice_values() -> dict:
@@ -150,6 +157,8 @@ def _default_lattice_values() -> dict:
         "main_strength": 0.0,
         "A1": 0.0,
         "B1": 0.0,
+        "x_kick": 0.0,
+        "y_kick": 0.0,
         "A2": 0.0,
         "B2": 0.0,
         "B3": 0.0,
@@ -166,6 +175,7 @@ def enable_device_view_readback() -> None:
     """
     global _device_view
     _device_view = True
+    os.environ[DEVICE_VIEW_READBACK_ENV] = "1"  # for the spawned server processes
 
 
 def enable_supply_readback() -> None:
@@ -176,6 +186,7 @@ def enable_supply_readback() -> None:
     before tango.server.run()."""
     global _supply_readback
     _supply_readback = True
+    os.environ[SUPPLY_READBACK_ENV] = "1"  # for the spawned server processes
 
 
 def supply_readback_enabled() -> bool:
@@ -191,35 +202,9 @@ def peek_from_lattice(element_id: str, prop: str) -> float:
     if not _device_view or _sync_proxy is None:
         return 0.0
     try:
-        raw = _sync_proxy.sync_peek(element_id, prop)
+        return float(_sync_proxy.sync_peek_device_value(element_id, prop))
     except Exception:
         return 0.0
-    return _lattice_to_device_value(element_id, prop, raw)
-
-
-def _lattice_to_device_value(element_id: str, prop: str, value: float) -> float:
-    """A device writing Command(element_id, prop) is translated by the
-    liaison into all slices / components of its magnet with their shares,
-    the element itself getting value / share. Its readback is the element's
-    lattice value translated forward with the same conversion, so that it
-    reads back what was written. Without such a conversion (design view,
-    plain elements) the lattice value is the device value."""
-    from dt4acc_lib.model.utils.identifiers import (
-        ConversionID,
-        DevicePropertyID,
-        LatticeElementPropertyID,
-    )
-    from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _get_load_managers
-
-    try:
-        _, _, ts = _get_load_managers()()
-        conversion = ts.get(ConversionID(
-            lattice_property_id=LatticeElementPropertyID(element_name=element_id, property=prop),
-            device_property_id=DevicePropertyID(device_name=element_id, property=prop),
-        ))
-    except Exception:
-        return value
-    return float(conversion.forward(value))
 
 
 def _properties_for_uuid(uuid: str, uuid_to_prop: dict = None) -> list:
@@ -336,18 +321,29 @@ def refresh_cache_from_lattice(sync_proxy, magnet_uuids: list, uuid_to_prop: dic
         for uuid in magnet_uuids
     }
 
-    for prop, ids in prop_groups.items():
-        try:
-            props = [prop] * len(ids)
-            raw = sync_proxy.sync_trigger_read(ids, props)
-            for rcmd_id, rcmd_prop, payload in raw:
-                if payload is not None and rcmd_id in new_cache:
-                    try:
-                        new_cache[rcmd_id][prop] = float(payload)
-                    except (TypeError, ValueError):
-                        pass
-        except Exception as exc:
-            logger.warning("refresh_cache_from_lattice: %s failed: %s", prop, exc)
+    def read(ids, props):
+        """values by the property read: an id can have several readings"""
+        only = props[0] if len(set(props)) == 1 else None
+        for rcmd_id, rcmd_prop, payload in sync_proxy.sync_trigger_read(ids, props):
+            if payload is not None and rcmd_id in new_cache:
+                prop = only or rcmd_prop
+                if prop not in new_cache[rcmd_id]:  # named as the lattice's: one property at a time
+                    raise KeyError(prop)
+                try:
+                    new_cache[rcmd_id][prop] = float(payload)
+                except (TypeError, ValueError):
+                    pass
+
+    try:
+        # one call: each may wait for a calculation of the physics engine (1 to 2 s on a large ring)
+        read([uuid for ids in prop_groups.values() for uuid in ids],
+             [prop for prop, ids in prop_groups.items() for _ in ids])
+    except Exception:  # a property some element does not have: the others still
+        for prop, ids in prop_groups.items():
+            try:
+                read(ids, [prop] * len(ids))
+            except Exception as exc:
+                logger.warning("refresh_cache_from_lattice: %s failed: %s", prop, exc)
 
     _nominal_cache = new_cache
     _initial_values_cache = dict(new_cache)
@@ -387,12 +383,8 @@ def read_device_value(device_id: str, prop: str):
     can not be read or translated (e.g. design view)."""
     if _sync_proxy is None:
         return None
-    from dt4acc.custom_tango.ioc.device_values import device_value
-    from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _get_load_managers
-
     try:
-        _, lm, ts = _get_load_managers()()
-        return device_value(lm, ts, _sync_proxy.sync_peek, device_id, prop)
+        return _sync_proxy.sync_read_device_value(device_id, prop)
     except Exception as exc:
         logger.warning("read_device_value(%s, %s) failed: %s", device_id, prop, exc)
         return None
@@ -449,6 +441,9 @@ def _inject_controller(prefix: str) -> None:
     sync_proxy, sync_reset, sync_reinit = _connect_to_mexec_service()
     global _sync_proxy
     _sync_proxy = sync_proxy
+    # the device -> lattice properties table, from the service: building it
+    # here would read the lattice in every server process
+    fetch_device_properties(sync_proxy)
     mexec = AsyncMexecAdapter(sync_proxy)
 
     controller = TangoController(
@@ -524,10 +519,10 @@ def main_loop(server_name: str, instance_name: str, event=None):
                     )
 
                 try:
-                    trl = TangoResourceLocator.from_trl(magnet_name)
+                    served_here = server_for(magnet_name) == (server_name, instance_name)
                 except AssertionError:
                     continue
-                if trl.domain == server_name and trl.family == instance_name:
+                if served_here:
                     _add_cache_element(
                         uuid=magnet_name if by_name and mtype != "RFCavity" else uuid,
                         props=props,

@@ -8,9 +8,12 @@ from dt4acc_lib.pyat_simulator.proxies.proxy_factory import create_at_properties
 
 from dt4acc.custom_facility.model.at_integrated_strength import (
     HORIZONTAL_KICK_SIGN,
+    corrector_kick_property,
+    elements_by_name,
     element_factor,
     effective_length,
     is_strength_property,
+    kick_factor,
     lattice_element,
     strength_factor,
     strength_factors,
@@ -172,3 +175,30 @@ def test_main_strength_is_beth_coefficient(elem, beth):
     n = int(beth[1:])
     assert props["main_strength"].peek(elem) == props[beth].peek(elem) == elem.PolynomB[n - 1]
     assert element_factor(elem, "main_strength") == element_factor(elem, beth) == pytest.approx(elem.Length)
+
+
+def test_corrector_kick_property_only_on_a_corrector():
+    cor = at.Corrector("COR", 0.2, [0.0, 0.0])
+    assert corrector_kick_property(cor, "B1") == "x_kick"
+    assert corrector_kick_property(cor, "A1") == "y_kick"
+    assert corrector_kick_property(cor, "B2") is None
+    assert corrector_kick_property(at.Multipole("M", 0.1, [0.0], [0.0]), "B1") is None
+    assert corrector_kick_property(None, "B1") is None
+
+
+@pytest.mark.parametrize("length", [0.0, 0.2])
+def test_kick_factor(length):
+    """kick angle in rad with integrated strengths, else the equivalent dipole
+    coefficient: B1 = -KickAngle[0] / L, A1 = +KickAngle[1] / L"""
+    cor = at.Corrector("COR", length, [0.0, 0.0])
+    leff = length or 1.0
+    assert kick_factor(cor, "x_kick", integrated=True) == 1.0
+    assert kick_factor(cor, "y_kick", integrated=True) == 1.0
+    assert kick_factor(cor, "x_kick", integrated=False) == pytest.approx(-1.0 / leff)
+    assert kick_factor(cor, "y_kick", integrated=False) == pytest.approx(1.0 / leff)
+
+
+def test_elements_by_name_uuid_first(acc):
+    by_name = elements_by_name(acc)
+    assert by_name["Q_uuid"] is lattice_element(acc, "Q_uuid")
+    assert by_name["Q"] is lattice_element(acc, "Q")
