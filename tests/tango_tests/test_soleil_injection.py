@@ -211,9 +211,11 @@ def test_launcher_waits_for_the_twins_to_stop():
     from dt4acc.custom_facility.soleil_injection.run_soleil_injection_twin import popen_options, stop_processes
 
     def start(on_sigterm):
+        # Windows asks a twin to stop with CTRL_BREAK_EVENT, seen as SIGBREAK
+        stop_signal = "SIGBREAK" if sys.platform == "win32" else "SIGTERM"
         process = subprocess.Popen(
             [sys.executable, "-c", "import signal, sys, time\n"
-             f"signal.signal(signal.SIGTERM, lambda *_: {on_sigterm})\n"
+             f"signal.signal(signal.{stop_signal}, lambda *_: {on_sigterm})\n"
              "print('up', flush=True)\nwhile True: time.sleep(0.1)"],
             stdout=subprocess.PIPE, **popen_options())
         process.stdout.readline()
@@ -225,7 +227,7 @@ def test_launcher_waits_for_the_twins_to_stop():
     assert slow.returncode == 7 and time.monotonic() - t0 < 10, "ended by itself, no longer waited for"
     stuck = start("None")
     stop_processes([stuck], timeout_s=1)
-    assert stuck.wait(5) == -9
+    assert stuck.wait(5) == (1 if sys.platform == "win32" else -9)  # taskkill /F: exit code 1
 
 
 def test_launcher_kills_a_stuck_twin_with_its_processes():
@@ -328,6 +330,7 @@ def test_launcher_exits_with_1_when_a_twin_ends(monkeypatch):
     monkeypatch.setattr(launcher.subprocess, "Popen", lambda *a, **k: SimpleNamespace(poll=lambda: 1, pid=0))
     monkeypatch.setattr(launcher, "stop_processes", lambda processes: None)
     monkeypatch.setattr(launcher.signal, "signal", lambda *a: None)
+    monkeypatch.setattr(launcher, "kill_twins_with_this_launcher", lambda: None)  # not pytest in the job
     assert launcher.main() == 1
 
 
@@ -364,8 +367,45 @@ def test_launcher_gives_the_free_port_to_the_twin_and_to_the_injection_device(mo
     monkeypatch.setattr(launcher.subprocess, "Popen", popen)
     monkeypatch.setattr(launcher, "stop_processes", lambda processes: None)
     monkeypatch.setattr(launcher.signal, "signal", lambda *a: None)
+    monkeypatch.setattr(launcher, "kill_twins_with_this_launcher", lambda: None)  # not pytest in the job
     launcher.main()
     (ring, _), (tl, _), (_, injection_env) = started
     assert ring[ring.index("--port") + 1] == "50200"
     assert tl[tl.index("--port") + 1] == "58046"
     assert injection_env["DT4ACC_TL_MEXEC_PORT"] == "58046"
+
+
+#: a launcher that puts itself in the job, then starts a twin (here a sleeping process)
+_LAUNCHER_IN_ITS_JOB = """
+import subprocess, sys
+from dt4acc.custom_facility.soleil_injection import run_soleil_injection_twin as launcher
+
+launcher.kill_twins_with_this_launcher()
+twin = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], **launcher.popen_options())
+print(twin.pid, flush=True)
+twin.wait()
+"""
+
+
+def test_a_killed_launcher_takes_its_twins_with_it(tmp_path):
+    """Windows: the launcher killed (TerminateProcess), its cleanup cannot run: its twins
+    end anyway, through its job object (Linux: _die_with_parent)"""
+    import subprocess
+    import sys
+
+    import psutil
+
+    if sys.platform != "win32":
+        pytest.skip("Windows job object")
+    script = tmp_path / "launcher.py"
+    script.write_text(_LAUNCHER_IN_ITS_JOB)
+    launcher = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
+    twin = psutil.Process(int(launcher.stdout.readline()))
+    try:
+        launcher.kill()
+        launcher.wait(5)
+        twin.wait(10)
+        assert not twin.is_running()
+    finally:
+        if twin.is_running():
+            twin.kill()
