@@ -165,10 +165,12 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
     @command
     def Fire(self):
         """A shot passes: shot_x / shot_y take the trajectory as it is now (a transfer line:
-        its BPMs show it, single pass). NaN without a trajectory (optics failed): no beam seen"""
+        its BPMs show it, single pass); with a bunch, jitter or errors set (an injection
+        twin, :mod:`dt4acc.core.bl.line_shot`): the centroid of this shot's bunch.
+        NaN without a trajectory (optics failed): no beam seen"""
         proxy = _physics_engine_proxy()
         try:
-            x, y = proxy.sync_trajectory() if proxy is not None else ([], [])
+            x, y = proxy.sync_line_fire() if proxy is not None else ([], [])
         except Exception as exc:
             logger.warning("%s.Fire: no trajectory: %s", self.get_name(), exc)
             x, y = [], []
@@ -393,10 +395,11 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
             raise DevFailed(f"turn by turn at {bpm_id}: {exc}")
 
     @command(dtype_in=(float,),
-             doc_in="the injected beam at the start of the lattice: " + ", ".join(COORDINATES) + " (m, rad, 1, m)")
+             doc_in="the injected beam at the start of the lattice: " + ", ".join(COORDINATES)
+                    + " (m, rad, 1, m), one particle (its centroid) or several, one after the other")
     def Inject(self, values):
-        """A shot: the turn by turn data track the injected beam for tbt_n_turns, against the
-        closed orbit as it is now; tbt_count counts up when done"""
+        """A shot: the turn by turn data track the injected beam (one particle or a bunch)
+        for tbt_n_turns, against the closed orbit as it is now; tbt_count counts up when done"""
         try:
             self._tbt.inject(values)
         except ValueError as exc:
@@ -447,6 +450,17 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
             self._sync_tango_state()
         # tracks again only if the lattice or the settings changed
         self._tbt.request()
+
+    @attribute(dtype=bool, label="Devices refreshing",
+               description="after Reset / Reinit: the magnet devices are still being set to the lattice's values")
+    def devices_refreshing(self):
+        return get_controller().devices_refreshing
+
+    @attribute(dtype=int, label="Devices not refreshed",
+               description="after the last Reset / Reinit: magnet devices that may show an old value "
+                           "(see the twin's log); -1: the refresh itself failed")
+    def devices_refresh_failed(self):
+        return get_controller().devices_refresh_failed
 
     @command
     def Reset(self):

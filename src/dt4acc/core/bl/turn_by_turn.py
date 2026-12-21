@@ -17,15 +17,15 @@ The phase space coordinates are named as dt4acc-lib's
 :class:`~dt4acc_lib.model.output.track.ParticleState`:
 ``x, px, y, py, delta, ct``.
 """
-from typing import List, Optional, Sequence
+from typing import TYPE_CHECKING, List, Optional, Sequence
 
-import at
 import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from dt4acc_lib.model.output.track import ParticleState
 from dt4acc_lib.model.output.track_as_np_wrapper import NPStatesForTurns
-from dt4acc_lib.pyat_simulator.simulator_backend import SimulatorBackend
+if TYPE_CHECKING:  # pyAT: only the MexecService builds a RingTurnByTurn
+    from dt4acc_lib.pyat_simulator.simulator_backend import SimulatorBackend
 
 #: as many turns as the BPM electronics (Libera) record
 MAX_TURNS = 64 * 1024
@@ -77,9 +77,11 @@ class TurnByTurnResult(BaseModel):
         )
 
 
-def ring_monitors(backend: SimulatorBackend, name_prefix: Optional[str] = None) -> List[str]:
+def ring_monitors(backend: "SimulatorBackend", name_prefix: Optional[str] = None) -> List[str]:
     """the ring's BPMs: its ``at.Monitor`` elements (lattice element ids), in lattice
     order; ``name_prefix``: only those whose name starts with it (e.g. ``BPMZ``)"""
+    import at
+
     return [
         getattr(e, "UUID", e.FamName)
         for e in backend.acc.acc
@@ -92,7 +94,7 @@ def parse_stop_at(text: str) -> Optional[str]:
     return text.strip() or None
 
 
-def check_stop_at(backend: SimulatorBackend, element: Optional[str]) -> None:
+def check_stop_at(backend: "SimulatorBackend", element: Optional[str]) -> None:
     """ValueError unless ``element`` is None or the id of exactly one lattice
     element (as dt4acc-lib's ``stop_at`` and ``start_at``)"""
     if element is None:
@@ -111,7 +113,7 @@ class RingTurnByTurn:
     there. A BPM that is the stop still sees the beam, the later ones and all
     later turns do not (NaN, none survived)."""
 
-    def __init__(self, backend: SimulatorBackend, monitors: Sequence[str],
+    def __init__(self, backend: "SimulatorBackend", monitors: Sequence[str],
                  offset: Sequence[float] = DEFAULT_OFFSET, n_turns: int = DEFAULT_TURNS):
         assert backend.acc.is_ring
         assert len(monitors) > 0, "turn by turn data needs at least one BPM"
@@ -155,10 +157,14 @@ class RingTurnByTurn:
         _, __, elem_data = optics
         return np.asarray(elem_data.closed_orbit[0], dtype=float)
 
-    def compute(self) -> TurnByTurnResult:
-        """tracks now"""
+    def compute(self, spread: Optional[np.ndarray] = None) -> TurnByTurnResult:
+        """tracks now: one particle at closed orbit + offset; ``spread`` ((n, 6), each
+        particle's offset from that start): a bunch, the BPMs see its centroid"""
         start = ParticleState.from_sequence(self.closed_orbit() + self.offset.as_array())
-        turns = self.backend.compute_track([start], self.n_turns, self.monitors, stop_at=self.get_stop_at())
+        particles = [start]
+        if spread is not None:
+            particles = [ParticleState.from_sequence(start.as_array() + d) for d in np.asarray(spread, dtype=float)]
+        turns = self.backend.compute_track(particles, self.n_turns, self.monitors, stop_at=self.get_stop_at())
         return TurnByTurnResult.from_turns(start, self.n_turns, self.monitors, turns)
 
 

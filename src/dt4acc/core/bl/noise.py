@@ -23,7 +23,6 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import numpy as np
-from scipy import stats
 
 from . import random_numbers
 
@@ -60,7 +59,10 @@ class GaussianAdditiveNoise:
 
     def random_variable(self):
         """the noise's distribution (a frozen ``scipy.stats`` random variable);
-        its samples are drawn by :func:`random_numbers.sample`"""
+        its samples are drawn by :func:`random_numbers.sample`. scipy is imported
+        here, not by every Tango device server that only keeps the settings"""
+        from scipy import stats
+
         return stats.norm(loc=0.0, scale=self.sigma)
 
     def apply(self, values):

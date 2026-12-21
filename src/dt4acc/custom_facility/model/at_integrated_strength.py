@@ -26,6 +26,14 @@ Convention, in Beth's representation (European indexing, R_ref = 1):
   -PolynomB[0] * L horizontally (AT kicks px by -PolynomB[0] * L),
   +PolynomA[0] * L vertically.
 
+Steerers hosted by an ``at.Corrector`` (SOLEIL II: EM-COR/CDR*, EI-COR/C*):
+such an element has no PolynomB / PolynomA, only ``KickAngle``. The steerer
+then reads and writes dt4acc_lib's ``x_kick`` / ``y_kick`` (KickAngle[0] /
+KickAngle[1]) instead of B1 / A1, see :func:`corrector_kick_property`, and
+publishes the same value as a multipole with the equivalent dipole term
+(:func:`kick_factor`): the kick angle itself with integrated strengths, else
+the coefficient B1 = -KickAngle[0] / L, A1 = +KickAngle[1] / L.
+
 Main dipoles (``at.Dipole``):
 
 * ``main_strength``: published unchanged. dt4acc_lib reads it as the
@@ -44,8 +52,6 @@ in one place, the command execution engine.
 
 import logging
 import os
-
-import at
 
 logger = logging.getLogger("dt4acc")
 
@@ -107,6 +113,10 @@ def element_factor(element, lattice_property: str) -> float:
     """
     if not is_strength_property(lattice_property):
         return 1.0
+    # imported here: the Tango device modules import this one for enabled()
+    # only, and must not load pyAT in every device-server process
+    import at
+
     if lattice_property == "main_strength" and isinstance(element, at.Dipole):
         # the bending field (dt4acc_lib's MainStrengthForDipole), no coefficient
         return 1.0
@@ -114,6 +124,52 @@ def element_factor(element, lattice_property: str) -> float:
     if lattice_property == _HORIZONTAL_KICK_PROPERTY:
         factor *= HORIZONTAL_KICK_SIGN
     return factor
+
+
+#: dipole term of a steerer -> the kick angle property of an at.Corrector
+#: (dt4acc_lib's XKick / YKick: KickAngle[0] / KickAngle[1])
+_CORRECTOR_KICK_PROPERTIES = {"B1": "x_kick", "A1": "y_kick"}
+
+#: sign of the dipole term relative to the kick angle: B1 = -KickAngle[0] / L,
+#: A1 = +KickAngle[1] / L
+_CORRECTOR_KICK_SIGNS = {"x_kick": HORIZONTAL_KICK_SIGN, "y_kick": 1.0}
+
+
+def corrector_kick_property(element, dipole_property: str):
+    """``x_kick`` / ``y_kick`` for the dipole term ``B1`` / ``A1`` of a steerer
+    hosted by an ``at.Corrector`` (it has only a KickAngle), else None: the
+    steerer keeps its dipole term"""
+    import at  # here: the Tango server processes must not import pyAT (#134)
+
+    if isinstance(element, at.Corrector):
+        return _CORRECTOR_KICK_PROPERTIES.get(dipole_property)
+    return None
+
+
+def kick_factor(element, kick_property: str, integrated: bool) -> float:
+    """device value / lattice value for ``x_kick`` / ``y_kick`` of an ``at.Corrector``
+
+    Integrated strengths: the kick angle in rad, as published for a
+    multipole steerer (-PolynomB[0] * L, +PolynomA[0] * L): 1. Else the
+    equivalent dipole coefficient, as for a multipole steerer: B1 =
+    -KickAngle[0] / L, A1 = +KickAngle[1] / L, L the element's length, 1 for
+    a thin element.
+    """
+    if integrated:
+        return 1.0
+    return _CORRECTOR_KICK_SIGNS[kick_property] / effective_length(element)
+
+
+def elements_by_name(acc) -> dict:
+    """{name: element}, the same lookup as :func:`lattice_element` indexed once:
+    UUIDs first, then FamNames"""
+    by_name = {}
+    for attribute in ("FamName", "UUID"):
+        for elem in reversed(acc):
+            name = getattr(elem, attribute, None)
+            if name is not None:
+                by_name[name] = elem
+    return by_name
 
 
 def strength_factor(acc, name: str, lattice_property: str) -> float:
@@ -142,13 +198,7 @@ def strength_factors(acc, lattice_property_ids) -> dict:
     left out, as the ones of no element of the lattice (logged): the
     backend can not act on these anyway.
     """
-    # same lookup as lattice_element, indexed once: UUIDs first, then FamNames
-    by_name = {}
-    for attribute in ("FamName", "UUID"):
-        for elem in reversed(acc):
-            name = getattr(elem, attribute, None)
-            if name is not None:
-                by_name[name] = elem
+    by_name = elements_by_name(acc)
     factors = {}
     for lat_p in lattice_property_ids:
         key = (lat_p.element_name, lat_p.property)

@@ -74,6 +74,62 @@ class SyncMexecProxy:
             # return math.nan
             return 0.0
 
+    # -- what the device servers would otherwise compute from load_managers() --
+    # The service already holds the liaison manager and the translation
+    # service; a device-server process asks here instead of building them,
+    # which would read the lattice and import pyAT in every server process.
+
+    def sync_device_properties(self) -> dict:
+        """device_name -> sorted list of the lattice properties it controls
+        (see mexec_client.lattice_properties_for_device)."""
+        from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import (
+            local_device_to_lattice_properties,
+        )
+        return {name: list(props) for name, props in local_device_to_lattice_properties().items()}
+
+    def sync_peek_device_value(self, element_id: str, prop: str) -> float:
+        """sync_peek(), then the lattice value converted the way a device
+        writing Command(element_id, prop) is translated: the element itself
+        gets value / share, so its readback is the lattice value translated
+        forward with the same conversion and reads back what was written.
+        Without such a conversion (design view, plain elements) the lattice
+        value is the device value."""
+        value = self.sync_peek(element_id, prop)
+        from dt4acc_lib.model.utils.identifiers import (
+            ConversionID,
+            DevicePropertyID,
+            LatticeElementPropertyID,
+        )
+        try:
+            conversion = self._translation_service().get(ConversionID(
+                lattice_property_id=LatticeElementPropertyID(element_name=element_id, property=prop),
+                device_property_id=DevicePropertyID(device_name=element_id, property=prop),
+            ))
+        except Exception:
+            return value
+        return float(conversion.forward(value))
+
+    def sync_read_device_value(self, device_id: str, prop: str):
+        """Present value of a device property from the lattice, through the
+        liaison manager and translation service (see device_values); None if
+        it can not be read or translated (e.g. design view)."""
+        from dt4acc.custom_tango.ioc.device_values import device_value
+        from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _get_load_managers
+
+        try:
+            _, lm, ts = _get_load_managers()()
+            return device_value(lm, ts, self.sync_peek, device_id, prop)
+        except Exception as exc:
+            logger.warning("sync_read_device_value(%s, %s) failed: %s", device_id, prop, exc)
+            return None
+
+    @staticmethod
+    def _translation_service():
+        from dt4acc.custom_tango.ioc.mexec_server_for_physics_engine import _get_load_managers
+
+        _, _, ts = _get_load_managers()()
+        return ts
+
     def sync_trigger_read(self, rcmd_ids: Sequence[str], rcmd_properties: Sequence[str]):
         rcmds = [
             ReadCommand(id=i, property=p)
@@ -216,6 +272,58 @@ class SyncMexecProxy:
             return [float(v) for v in elem_data.closed_orbit[-1]]
 
         return asyncio.run_coroutine_threadsafe(_exit(), self.service_loop).result(timeout=30)
+
+    def _line_shot(self):
+        """the shots of a transfer line (:mod:`dt4acc.core.bl.line_shot`), created on first use"""
+        if getattr(self, "_shots", None) is None:
+            from dt4acc.core.bl.line_shot import LineShot
+            self._shots = LineShot()
+            self._last_shot = None
+        return self._shots
+
+    def sync_line_shot_configure(self, settings: dict) -> None:
+        """A transfer line: the settings of its shots (bunch, jitter, errors, elements,
+        jitter_seed; :meth:`LineShot.configure`). Act at the next ``Fire``."""
+        async def _configure():
+            self._line_shot().configure(**settings)
+
+        asyncio.run_coroutine_threadsafe(_configure(), self.service_loop).result(timeout=30)
+
+    def sync_line_shot_static_errors(self) -> dict:
+        """A transfer line: its static errors now (per kind, element -> value)"""
+        async def _errors():
+            return self._line_shot().static_errors(self.mexec.backend.acc.acc)
+
+        return asyncio.run_coroutine_threadsafe(_errors(), self.service_loop).result(timeout=30)
+
+    def sync_line_fire(self) -> list:
+        """A transfer line: a shot passes, [x, y] of its centroid at every element as
+        :meth:`sync_trajectory`. Without bunch, jitter and errors (the default) that
+        trajectory itself; else the bunch tracked through the line with the errors of
+        this shot, its particles leaving the line kept for :meth:`sync_line_shot_exit`"""
+        shots = self._line_shot()
+        if shots.is_trivial:
+            self._last_shot = None
+            return self.sync_trajectory()
+
+        async def _fire():
+            acc = self.mexec.backend.acc
+            return shots.fire(acc.acc, acc.twiss_in)
+
+        result = asyncio.run_coroutine_threadsafe(_fire(), self.service_loop).result(timeout=TBT_TIMEOUT_S)
+        self._last_shot = result
+        # as the optics: each element's entrance and the end of the line
+        n = len(self.mexec.backend.get_element_uids())
+        return [[float(v) for v in result.x[:n]], [float(v) for v in result.y[:n]]]
+
+    def sync_line_shot_exit(self) -> list:
+        """A transfer line: the particles leaving it at the last shot, flat (x, px, y, py,
+        delta, ct per particle; NaN: lost in the line); without bunch, jitter and errors
+        the centroid leaving it now (:meth:`sync_line_exit`)"""
+        self._line_shot()
+        if self._last_shot is None:
+            return self.sync_line_exit()
+        return [float(v) for v in self._last_shot.exit.ravel()]
 
     def sync_trajectory(self) -> list:
         """[x, y] at every element, as the simulator device's ``orbit_x`` / ``orbit_y``
