@@ -35,7 +35,7 @@ commits (see *Pull requests in review*). `lib` is dt4acc-lib.
 | 2 | Turn by turn data: turns, start vector, start element, where to output | PDF | done | lib#27 `fe31346`, lib#33 `29bd38d` (start_at) | |
 | 2a | track an ensemble of particles; BPM centre of mass and sum (particles survived) | minutes | done | lib#27 `fe31346` (survived), BPM `tbt_x` / `tbt_y` / `tbt_sum` (view) | |
 | 2b | arbitrary stops for the beam | minutes | done (a single stop, `stop_at`) | dt4acc#109, lib#37 | #75 |
-| 2c | fluorescent screens: stop the beam or observe | minutes | in progress (BESSY II transfer line: observe, out, stop); open: losses behind a stopping screen (BLMs, #87), artificial screens, other facilities | dt4acc#103 (observe), dt4acc#112 (out / observe / stop); todo in dt4acc#71 `466ea37` | #76 |
+| 2c | fluorescent screens: stop the beam or observe | minutes | done (BESSY II transfer line: observe, out, stop; artificial screen `TL:screen:*`); open in #137: other facilities, the machine's PVs, losses behind a stopping screen (BLMs, #87) | dt4acc#103 `724edd7` (observe), dt4acc#112 `7204d46` (out / observe / stop) | #76 (closed), #137 |
 | 2d | fault injection for turn by turn data | minutes | needs a user story | | #84 |
 | 2e | kickers (injection, extraction) in turn by turn | minutes | open | | #77 |
 | 2f | beam loss monitors: where and when particles are lost | review of dt4acc#71 | partial (in review) | lib#35 `00180b6`: `ParticleLosses` (pyAT's loss map), `compute_track(..., losses=True)`, `BeamSurvival.losses`; BLM PVs: todo in dt4acc#71 `df18a75` (`view.update_beam_survival`) | #87 |
@@ -43,7 +43,7 @@ commits (see *Pull requests in review*). `lib` is dt4acc-lib.
 | 3a | current decay (lifetime) and top-up | minutes | needs a user story | todo in dt4acc#71 `466ea37` | #84 |
 | 3b | different lifetimes per bunch; fill pattern | minutes | needs a user story | | #84 |
 | 3c | BPM sum signal for the closed orbit (reflecting the current) | minutes | open | turn by turn sum exists (2a); todo in dt4acc#71 `466ea37`: the turn by turn sum shall factor in the beam current | #78 |
-| 4 | Pinhole camera: centre x, y and size σx, σy; image of the Gaussian beam from twiss and emittance | PDF, minutes | open | beam size at one location exists in lib#35 (`BeamSurvival.sigma`) | #79 |
+| 4 | Pinhole camera: centre x, y and size σx, σy; image of the Gaussian beam from twiss and emittance | PDF, minutes | done (BESSY II: `PINH3FD2L`, `PINH9FD5L`, ring and injection twins); open in #138: the source points, the energy spread term, noise | dt4acc#105 `0bd9e3a` | #79 (closed), #138 |
 | 5 | Inputs validated by hardware limits (static: power converter min / max current) | PDF | open | limits in the device data for MLS (dt4acc#69, `range`) | #80 |
 | 6 | Different lattices (with errors, with corrections) loaded at run time | PDF | partial | lattice file at start: `DT4ACC_LATTICE_FILE` (`core/bl/handle_lattice.py`); no switch at run time | #81 |
 | 7 | Output with noise (BPM readings, pinhole, beam current) | PDF, minutes | open | | #82 |
@@ -81,3 +81,6 @@ commits (see *Pull requests in review*). `lib` is dt4acc-lib.
   (commits above); beam loss monitors (2f, #87) added from the review of
   dt4acc#71. Tests on z3: dt4acc-lib, dt4acc offline, MLS,
   live BESSY II twin (beam current) pass.
+* 2026-12-22: screens (2c, #76) and pinhole cameras (4, #79) done for
+  BESSY II, the issues closed; what is left continues in #137 (screens) and
+  #138 (pinhole cameras).
