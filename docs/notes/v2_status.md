@@ -21,7 +21,7 @@ Status: **done** (merged), **in review** (PR open), **partial**, **open**
 Commits are merge commits on `dev/main`; for a PR still in review, its
 commits (see *Pull requests in review*). `lib` is dt4acc-lib.
 
-Release: dt4acc 2.0.0a0 (`v2.0.0a0`, `82511be`, 2026-12-22) is on PyPI as an
+Release: dt4acc 2.0.0a0 (`v2.0.0a0`, `f11a00d`, 2026-12-22) is on PyPI as an
 alpha, with the SOLEIL images `v0.4.0-soleil-ring` / `-tl` / `-injection`
 (container repository `pyat-tango-digital-twin`) for SOLEIL to test; 2.0.0
 after their feedback.
@@ -31,7 +31,7 @@ after their feedback.
 | # | Item | Source | Status | PR / commit | Issue |
 |---|---|---|---|---|---|
 | 1 | Machine complex: BESSY II transfer line + storage ring, tracking from the line into the ring | PDF, minutes | done (BESSY II) | dt4acc#66 `d2d4b55`, #67 `0fd645a`, #68 `85b81a9`; lib#32 `0b370bb`, lib#33 `29bd38d` | |
-| 1s | the same for SOLEIL | minutes | partial: TL2 and injection twins (Tango), an injected bunch, shot to shot jitter and static errors of TL2; open: the injection working point (x, x', a placeholder), the septum and the ring's apertures (from SOLEIL), an attribute list, a console script for the injection twin | dt4acc#93 `b8b9f89`, #115 `e87f849`, #135 `9fe8ac7`, #136 `82511be` | #72 |
+| 1s | the same for SOLEIL | minutes | partial: TL2 and injection twins (Tango), an injected bunch, shot to shot jitter and static errors of TL2; open: the injection working point (x, x', a placeholder), the septum and the ring's apertures (from SOLEIL), an attribute list, a console script for the injection twin | dt4acc#93 `b8b9f89`, #115 `e87f849`, #135 `9fe8ac7`, #136 `f11a00d` | #72 |
 | 1h | hand-over from the line to the ring as a core component, reviewed together with how the ring is organised; now one per facility: `bessyii_injection/handover.py` (EPICS), `soleil_injection/handover.py` (Tango) | review of dt4acc#93 | open | todo in `soleil_injection/handover.py` | |
 | 1g | guide: setting up the complex for another facility | minutes | open | | #73 |
 | 1a | single machines next to the whole complex | minutes | done | `dt4acc_bessyii`, `dt4acc_bessytl`, `dt4acc_bessyii_injection` (dt4acc#67 `0fd645a`); SOLEIL: ring, TL2 and injection twins each on their own (dt4acc#93 `b8b9f89`) | |
@@ -51,7 +51,7 @@ after their feedback.
 | 3c | BPM sum signal for the closed orbit (reflecting the current) | minutes | open | turn by turn sum exists (2a); todo in dt4acc#71: the turn by turn sum shall factor in the beam current | #78 |
 | 4 | Pinhole camera: centre x, y and size σx, σy; image of the Gaussian beam from twiss and emittance | PDF, minutes | done (BESSY II: `PINH3FD2L`, `PINH9FD5L`, ring and injection twins); open in #138: the source points, the energy spread term, noise | dt4acc#105 `0bd9e3a` | #79 (closed), #138 |
 | 5 | Inputs validated by hardware limits (static: power converter min / max current) | PDF | open | limits in the device data for MLS (dt4acc#69 `db2393d`, `range`) | #80 |
-| 6 | Different lattices (with errors, with corrections) loaded at run time | PDF | partial: BESSY II ring at run time (`simulator_ring:lattice`); SOLEIL: operation modes, a known set of lattices chosen at start (a restart changes the mode); open: the BESSY II injection twin, the Tango twins at run time, errors and corrections | dt4acc#98 `147898b`, lib#36 `aaa9363`; dt4acc#132 `dd7edc0`, #123 `0193a3f` (operation modes) | #81 |
+| 6 | Different lattices (with errors, with corrections) loaded at run time | PDF | partial: BESSY II ring at run time (`simulator_ring:lattice`); SOLEIL: operation modes, a known set of lattices chosen at start (a restart changes the mode); open: the BESSY II injection twin, the Tango twins at run time, errors and corrections | dt4acc#98 `147898b`, lib#36 `aaa9363`; dt4acc#132 `dd7edc0`, #123 `5dae210` (operation modes) | #81 |
 | 7 | Output with noise (BPM readings, pinhole, beam current) | PDF, minutes | partial: BPM readings (slow acquisition and turn by turn), EPICS and Tango twins; open: the pinhole cameras (#138), the beam current (waits for 3), a prefix for the twin's own inputs (`tw:`) | dt4acc#111 `755908b` (EPICS), #113 `0c2ee6d` (Tango) | #82 |
 | 8 | Configuration needs to get better | minutes | needs a user story | | #84 |
 | 9 | Mark clearly the PVs only provided by the twin | minutes | done (BESSY II) | dt4acc#64 `4dc7120`, #68 `85b81a9` (`pv_list.md`: column *machine*) | |
@@ -78,7 +78,7 @@ after their feedback.
 | `simulator_ring:reset` / `reinit` do not refresh the model PVs | in review | dt4acc#71 `369255f` | |
 | BESSY II: steerer `<magnet>:Cm:set` raises `KeyError` (no `main_strength_rdbk`); sextupole magnets have no `main_strength` lookup entry (the S1 family and its supply S1PR were missing in the inputs) | done | dt4acc#104 `b26c9f0` | #83 (closed) |
 | unstable ring (pyAT `AtError`) not handled as failed optics | done | lib#44 `785f42d` | |
-| SOLEIL ring twin on its own: its server processes keep running when its launcher is killed hard (SIGKILL, Task Manager); a normal stop cleans up | open | the injection twin's launcher: dt4acc#136 `82511be`; `server_manager`: todo (`PR_SET_PDEATHSIG` in `_child`, a job object on Windows) | |
+| SOLEIL ring twin on its own: its server processes keep running when its launcher is killed hard (SIGKILL, Task Manager); a normal stop cleans up | open | the injection twin's launcher: dt4acc#136 `f11a00d`; `server_manager`: todo (`PR_SET_PDEATHSIG` in `_child`, a job object on Windows) | |
 | `scripts/soleil_injection/check_twin.py` gives up at once when its first connection fails: it catches `tango.DevFailed`, pytango raises `AttributeError` | open | | |
 
 ## Log
