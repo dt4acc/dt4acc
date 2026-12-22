@@ -64,6 +64,8 @@ twin.
 
 `export TANGO_HOST=H:P` first (the ring's registration reads it). In PyCharm: the same
 files as scripts, the same parameters. If one process of the injection twin ends, all end.
+If the launcher itself is killed, its twins are stopped too (Linux: `PR_SET_PDEATHSIG`;
+Windows: a job object).
 
 In a container, one image per row (`pyat-tango-digital-twin`, `recipies/soleil-*.sdef`), one
 step: `apptainer run IMAGE` generates TL2's device database if missing, registers the twin's
