@@ -470,7 +470,13 @@ def main():
     # killed hard (SIGKILL, a crash, the Task Manager), this launcher cannot stop its
     # children: they end with it, through its job object (Windows) or die_with_parent (Linux)
     kill_children_with_this_process()
-    os.environ[LAUNCHER_PID_ENV] = str(os.getpid())
+    if mp.get_start_method() == "forkserver":
+        # the children's parent is the fork server, not this launcher: no pid check, else
+        # they would stop at once. Killed hard, this launcher then leaves the fork server
+        # and its children running (Python 3.14's default on Linux): not covered yet
+        os.environ.pop(LAUNCHER_PID_ENV, None)
+    else:
+        os.environ[LAUNCHER_PID_ENV] = str(os.getpid())
 
     stop_evt = threading.Event()
     signals = _ShutdownSignals(stop_evt)

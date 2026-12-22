@@ -42,22 +42,31 @@ def run(processes, stop_evt, signals):
         time.sleep(0.1)
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2:
+        mp.set_start_method(sys.argv[2])
     server_manager._use_a_free_port_if_reserved = lambda: None
     server_manager._run = run
     sys.exit(server_manager.main())
 """
 
 
+def _start_launcher(tmp_path, start_method):
+    """the launcher, and its two children once they run their target"""
+    psutil = pytest.importorskip("psutil")
+    script = tmp_path / "launcher.py"
+    script.write_text(_LAUNCHER_WITH_TWO_CHILDREN)
+    launcher = subprocess.Popen([sys.executable, str(script), str(tmp_path), start_method],
+                                stdout=subprocess.PIPE, text=True, env={**os.environ, "TANGO_HOST": "localhost:1"})
+    children = [psutil.Process(int(pid)) for pid in launcher.stdout.readline().split()]
+    assert len(children) == 2
+    return launcher, children
+
+
 @pytest.mark.skipif(not (sys.platform == "win32" or sys.platform.startswith("linux")),
                     reason="job object (Windows) or PR_SET_PDEATHSIG (Linux)")
 def test_a_launcher_killed_hard_takes_its_children_with_it(tmp_path):
     psutil = pytest.importorskip("psutil")
-    script = tmp_path / "launcher.py"
-    script.write_text(_LAUNCHER_WITH_TWO_CHILDREN)
-    launcher = subprocess.Popen([sys.executable, str(script), str(tmp_path)], stdout=subprocess.PIPE, text=True,
-                                env={**os.environ, "TANGO_HOST": "localhost:1"})
-    children = [psutil.Process(int(pid)) for pid in launcher.stdout.readline().split()]
-    assert len(children) == 2
+    launcher, children = _start_launcher(tmp_path, "spawn" if sys.platform == "win32" else "fork")
     try:
         launcher.kill()  # SIGKILL / TerminateProcess: no cleanup
         launcher.wait(5)
@@ -67,6 +76,25 @@ def test_a_launcher_killed_hard_takes_its_children_with_it(tmp_path):
         for child in children:
             if child.is_running():
                 child.kill()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="forkserver: Linux")
+def test_children_start_under_a_fork_server(tmp_path):
+    """Python 3.14's default on Linux: the children's parent is the fork server, not the
+    launcher. They must not take it for a launcher already ended (no pid check then).
+    Killed hard, the launcher leaves the fork server, and so its children, running: not
+    covered (they reach this test's end only because it stops them)"""
+    psutil = pytest.importorskip("psutil")
+    launcher, children = _start_launcher(tmp_path, "forkserver")
+    try:
+        assert all(child.is_running() for child in children)
+    finally:
+        launcher.terminate()  # SIGTERM: the launcher stops its children itself
+        assert launcher.wait(15) == 0
+        gone, alive = psutil.wait_procs(children, timeout=10)
+        for child in alive:
+            child.kill()
+        assert alive == []
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="PR_SET_PDEATHSIG: Linux only")
