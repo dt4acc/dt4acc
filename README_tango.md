@@ -350,7 +350,9 @@ process it started, startup included. Killed hard (SIGKILL, a crash, the Task Ma
 IDE's stop button), the launcher cannot stop them itself: they end with it anyway, through
 `PR_SET_PDEATHSIG` on Linux and a job object on Windows
 (`custom_tango/ioc/die_with_launcher.py`). Before, they kept running, with the MexecService's
-port and the Tango devices still exported.
+port and the Tango devices still exported. On Linux the launcher forks its children, whatever
+Python's default: through Python 3.14's default fork server, they would have the fork server for
+parent, which outlives the launcher killed hard.
 
 ### Startup footprint
 

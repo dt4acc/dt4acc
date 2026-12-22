@@ -35,7 +35,10 @@ def run(processes, stop_evt, signals):
         child = mp.Process(target=server_manager._child, args=(sleep_forever, mark), daemon=True)
         child.start()
         processes.append(child)
+    deadline = time.monotonic() + 30
     while not all(os.path.exists(mark) for mark in marks):
+        if time.monotonic() > deadline:  # the children did not start: no pids, the test fails
+            return 1
         time.sleep(0.1)
     print(" ".join(str(p.pid) for p in processes), flush=True)
     while True:
@@ -79,22 +82,38 @@ def test_a_launcher_killed_hard_takes_its_children_with_it(tmp_path):
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="forkserver: Linux")
-def test_children_start_under_a_fork_server(tmp_path):
-    """Python 3.14's default on Linux: the children's parent is the fork server, not the
-    launcher. They must not take it for a launcher already ended (no pid check then).
-    Killed hard, the launcher leaves the fork server, and so its children, running: not
-    covered (they reach this test's end only because it stops them)"""
+def test_a_launcher_asked_for_a_fork_server_still_forks_its_children(tmp_path):
+    """Python 3.14's default on Linux is a fork server: it would be the children's parent,
+    and outlive the launcher killed hard. The launcher forks them anyway"""
     psutil = pytest.importorskip("psutil")
     launcher, children = _start_launcher(tmp_path, "forkserver")
     try:
-        assert all(child.is_running() for child in children)
-    finally:
-        launcher.terminate()  # SIGTERM: the launcher stops its children itself
-        assert launcher.wait(15) == 0
+        assert all(child.ppid() == launcher.pid for child in children)
+        launcher.kill()
+        launcher.wait(5)
         gone, alive = psutil.wait_procs(children, timeout=10)
-        for child in alive:
-            child.kill()
         assert alive == []
+    finally:
+        launcher.kill()  # a failed check comes before the kill
+        for child in children:
+            if child.is_running():
+                child.kill()
+
+
+def test_the_launcher_forks_its_children_on_linux_only(monkeypatch):
+    from dt4acc.custom_tango.ioc import server_manager
+    calls = []
+    monkeypatch.setattr(server_manager.mp, "get_start_method", lambda allow_none=False: "spawn")
+    monkeypatch.setattr(server_manager.mp, "set_start_method",
+                        lambda method, force=False: calls.append((method, force)))
+    monkeypatch.setattr(server_manager.sys, "platform", "linux")
+    server_manager._fork_children_on_linux()
+    assert calls == [("fork", True)]
+    calls.clear()
+    for platform in ("win32", "darwin"):
+        monkeypatch.setattr(server_manager.sys, "platform", platform)
+        server_manager._fork_children_on_linux()
+    assert calls == []
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="PR_SET_PDEATHSIG: Linux only")

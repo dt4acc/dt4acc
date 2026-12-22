@@ -458,6 +458,17 @@ def _use_a_free_port_if_reserved() -> None:
     os.environ[mexec_config.MEXEC_PORT_ENV] = str(mexec_config._MANAGER_PORT)
 
 
+def _fork_children_on_linux() -> None:
+    """On Linux, start the children with fork, whatever Python's default.
+
+    Python 3.14 starts them through a fork server by default: their parent is then the
+    fork server, which outlives this launcher killed hard (SIGKILL), and so do they.
+    Forked, their parent is this launcher, and die_with_parent stops them with it. Fork is
+    also how the twin has always run on Linux (Python <= 3.13)."""
+    if sys.platform.startswith("linux") and mp.get_start_method(allow_none=True) != "fork":
+        mp.set_start_method("fork", force=True)
+
+
 def main():
     """Run the twin until SIGTERM / SIGINT, or until a child process dies.
 
@@ -470,13 +481,8 @@ def main():
     # killed hard (SIGKILL, a crash, the Task Manager), this launcher cannot stop its
     # children: they end with it, through its job object (Windows) or die_with_parent (Linux)
     kill_children_with_this_process()
-    if mp.get_start_method() == "forkserver":
-        # the children's parent is the fork server, not this launcher: no pid check, else
-        # they would stop at once. Killed hard, this launcher then leaves the fork server
-        # and its children running (Python 3.14's default on Linux): not covered yet
-        os.environ.pop(LAUNCHER_PID_ENV, None)
-    else:
-        os.environ[LAUNCHER_PID_ENV] = str(os.getpid())
+    _fork_children_on_linux()
+    os.environ[LAUNCHER_PID_ENV] = str(os.getpid())
 
     stop_evt = threading.Event()
     signals = _ShutdownSignals(stop_evt)
