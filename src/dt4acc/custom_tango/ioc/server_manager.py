@@ -51,6 +51,7 @@ from dt4acc.custom_tango.ioc.devices.tango_device_setup import (
 from dt4acc.custom_tango.ioc.devices.virtual_devices import RING_SIM_DEV
 from dt4acc.custom_tango.ioc.devices.server_grouping import server_for
 from dt4acc.custom_tango.ioc import mexec_config, single_server
+from dt4acc.custom_tango.ioc.die_with_launcher import die_with_parent, kill_children_with_this_process
 from dt4acc.core.utils.logger import get_logger
 
 
@@ -70,6 +71,9 @@ DEFAULT_TANGO_START_BATCH_SIZE = 0
 TANGO_START_BATCH_SIZE_ENV = "DT4ACC_TANGO_START_BATCH_SIZE"
 DEFAULT_TANGO_START_TIMEOUT_S = 240.0
 TANGO_START_TIMEOUT_ENV = "DT4ACC_TANGO_START_TIMEOUT_S"
+#: the launcher's pid, exported by main() for its children (_child): a child started after
+#: the launcher ended (killed hard) stops at once
+LAUNCHER_PID_ENV = "DT4ACC_LAUNCHER_PID"
 
 
 # ---------------------------------------------------------------------------
@@ -336,9 +340,14 @@ STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM) + ((signal.SIGBREAK,) if hasattr(
 def _child(target, *args):
     """a child process (MexecService, Tango server): ``target(*args)``, CTRL_BREAK ignored.
     CTRL_BREAK_EVENT reaches every process of the console group at once: the launcher
-    stops its children itself, in order (_stop_processes), as after SIGTERM"""
+    stops its children itself, in order (_stop_processes), as after SIGTERM.
+
+    Linux: SIGTERM when the launcher ends, also killed hard (die_with_parent); Windows
+    does it through the launcher's job object (main())."""
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, signal.SIG_IGN)
+    launcher_pid = os.environ.get(LAUNCHER_PID_ENV)
+    die_with_parent(int(launcher_pid) if launcher_pid else None)
     return target(*args)
 
 
@@ -458,6 +467,10 @@ def main():
     """
     os.environ.setdefault("TANGO_HOST", "localhost:10000")
     _use_a_free_port_if_reserved()
+    # killed hard (SIGKILL, a crash, the Task Manager), this launcher cannot stop its
+    # children: they end with it, through its job object (Windows) or die_with_parent (Linux)
+    kill_children_with_this_process()
+    os.environ[LAUNCHER_PID_ENV] = str(os.getpid())
 
     stop_evt = threading.Event()
     signals = _ShutdownSignals(stop_evt)
