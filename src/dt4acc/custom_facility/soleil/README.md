@@ -269,6 +269,12 @@ When the ring's optics cannot be computed (no closed orbit, e.g. a too large ste
 its simulator goes to **ALARM**, status `Beam loss: optics calculation failed`, and the
 orbit and optics read NaN. TL2's simulator does the same if its optics fail.
 
+The lattice's apertures (`RApertures`, `EApertures`, from V3636 on) act
+on the closed orbit as on tracking: a closed orbit through the vacuum chamber is a beam
+loss. The twin's log then names where: `Beam lost: closed orbit outside the aperture of
+element <index> '<name>' (x = ... mm, y = ... mm; <its aperture>)` (a kick too large for any closed
+orbit: `Failed to calculate closed orbit stability`).
+
 | command on the simulator | what |
 |---|---|
 | `Reset` | clears the error, computes again on the lattice **as it is**: first undo the cause (put the magnet back), then `Reset` |
@@ -320,8 +326,9 @@ pytest tests/tango_tests/test_turn_by_turn.py    # a run of its own: it starts a
   injected beam are not machine values yet.
 * **Kickers and septa** do not act on the beam; SOLEIL II's multipole injection kicker (MIK)
   is not modelled yet (#77). Without it a realistic geometry is lost at turn 0.
-* **Errors** only of TL2 and the booster's beam (#114); the ring is the design lattice, and
-  its apertures (septum, where the beam is lost) are not modelled yet.
+* **Errors** only of TL2 and the booster's beam (#114); the ring is the design lattice.
+  The ring's apertures act from V3636 on (section 6); the septum's and TL2's are not
+  modelled yet.
 * **Sums** count tracked particles, not scaled to a beam current.
 * **Supplies** (`--view device`, TL2): no current to strength data yet, the value is the
   magnet's strength.
