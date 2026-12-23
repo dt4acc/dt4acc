@@ -1,6 +1,8 @@
 # tango_device_setup.py
 from tango import Database, DbDevInfo, DevFailed
 
+import importlib
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any, Sequence, Tuple
@@ -19,6 +21,7 @@ from dt4acc.custom_tango.ioc.devices.cavity_device import CavityDevice
 from dt4acc.custom_tango.ioc.devices.virtual_devices import RingSimulatorDevice, RING_SIM_DEV
 from dt4acc.custom_tango.ioc.devices.power_converter_device import PowerConverterDevice, CavityPowerConverterDevice
 from dt4acc.custom_tango.ioc.devices.bpm_device import BPMDevice
+from dt4acc.custom_tango.ioc.devices.pinhole_camera_device import PinholeCameraDevice
 from dt4acc.custom_tango.ioc.mexec_client import (
     expected_view,
     lattice_properties_for_device,
@@ -115,6 +118,38 @@ def _bpm_orbit_index_and_s_pos(bpm: dict, positions: dict[str, tuple[int, float]
         )
     s_pos = float(bpm.get("s_pos", 0.0)) or lattice_s_pos
     return orbit_index, s_pos
+
+
+#: "module:attribute", a sequence of dt4acc.core.bl.pinhole.PinholeCamera: the
+#: pinhole cameras of the ring (their element: a UUID of the lattice); set by a
+#: facility's launcher (e.g. SOLEIL's); unset or empty: none
+PINHOLE_CAMERAS_ENV = "DT4ACC_PINHOLE_CAMERAS"
+
+
+def pinhole_cameras() -> tuple:
+    """the pinhole cameras named by :data:`PINHOLE_CAMERAS_ENV`; () if none"""
+    spec = os.environ.get(PINHOLE_CAMERAS_ENV, "").strip()
+    if not spec:
+        return ()
+    module, _, name = spec.partition(":")
+    return tuple(getattr(importlib.import_module(module), name))
+
+
+def _camera_properties(camera, positions: dict[str, tuple[int, float]]) -> dict[str, list[str]]:
+    """the database properties of a pinhole camera device (element index -1 if not in the lattice)"""
+    index, s_pos = positions.get(camera.element, (-1, 0.0))
+    if index < 0 and positions:
+        logger.warning("pinhole camera %s: element %r not in the lattice: it shows no beam",
+                       camera.name, camera.element)
+    geometry = camera.geometry
+    return {
+        "element_uuid": [camera.element],
+        "element_index": [str(index)],
+        "s_pos": [str(s_pos)],
+        "image_width": [str(geometry.width)],
+        "image_height": [str(geometry.height)],
+        "pixel_size": [str(geometry.pixel)],
+    }
 
 
 def build_device_plan(bpm_positions: bool = True) -> DevicePlan:
@@ -266,6 +301,17 @@ def build_device_plan(bpm_positions: bool = True) -> DevicePlan:
             )
         except Exception as e:
             logger.warning("BPM plan: skipping %s: %s", bpm_name, e)
+
+    # Pinhole cameras (a facility's, see PINHOLE_CAMERAS_ENV)
+    for camera in pinhole_cameras():
+        _add_expected_device(
+            plan,
+            "pinhole_camera",
+            camera.name,
+            "PinholeCameraDevice",
+            *server_for(camera.name),
+            _camera_properties(camera, positions),
+        )
 
     return plan
 
@@ -577,6 +623,33 @@ def _register_bpms(db: Database, unique_servers: set[tuple[str, str]]):
 
     return sorted(unique_servers)
 
+def _register_pinhole_cameras(db: Database, unique_servers: set[tuple[str, str]]):
+    """Register the pinhole camera devices (see PINHOLE_CAMERAS_ENV) and their properties."""
+    cameras = pinhole_cameras()
+    if not cameras:
+        return
+    positions: dict = {}
+    try:
+        positions = _bpm_lattice_positions()
+    except Exception as e:
+        logger.warning("pinhole camera registration: could not read the lattice: %s", e)
+    for camera in cameras:
+        try:
+            server_name, instance_name = server_for(camera.name)
+            unique_servers.add((server_name, instance_name))
+            db_dev = DbDevInfo()
+            db_dev._class = "PinholeCameraDevice"
+            db_dev.server = f"{server_name}/{instance_name}"
+            db_dev.name = camera.name
+            db.add_device(db_dev)
+            props = _camera_properties(camera, positions)
+            db.put_device_property(camera.name, props)
+            logger.info("📷 Registered PinholeCameraDevice %s element=%s index=%s (server=%s)",
+                        camera.name, camera.element, props["element_index"][0], db_dev.server)
+        except Exception as e:
+            logger.error("❌ Failed to register PinholeCameraDevice %s: %s", camera.name, e)
+
+
 def register_all_devices():
     """
     Register ALL devices of the setup file in the Tango DB.
@@ -606,6 +679,7 @@ def register_all_devices():
     _register_ring_simulator(db, unique_servers)
     _register_cavity_power_converter(db, unique_servers)
     _register_bpms(db, unique_servers)
+    _register_pinhole_cameras(db, unique_servers)
 
     logger.info("✔ Unique (server_name, instance_name) pairs: %s", unique_servers)
     logger.info("✔ Device registration DONE. We have %d servers to start.", len(unique_servers))
@@ -678,4 +752,5 @@ def get_all_device_classes():
         CavityPowerConverterDevice,
         RingSimulatorDevice,
         BPMDevice,
+        PinholeCameraDevice,
     ]

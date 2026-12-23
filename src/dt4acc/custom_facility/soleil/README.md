@@ -202,6 +202,28 @@ sim.bpm_noise_sa_enable = False     # exact again
 A change acts at once; then each BPM draws new noise with each new orbit (about once a
 second) or shot. The model (`orbit_*`, `x`, `y`) and the sums stay exact.
 
+### Pinhole cameras
+
+The ring's three cameras, as SOLEIL gave them; their source points are markers of the
+lattice from V3636 on (an older lattice: the cameras show no beam, the twin's log says so):
+
+| device | marker |
+|---|---|
+| `AN08-AR/DG-EMIT/PHC-CAM` | `PHC1` |
+| `AN18-AR/DG-EMIT/PHC-CAM` | `PHC2` |
+| `AN01-AR/DG-EMIT/MRSV-CAM` | `MRSV` |
+
+Their positions come from the lattice (`SPos`).
+
+The twin's own attributes (not those of SOLEIL's camera devices): `CenterX`, `CenterY`
+(the closed orbit there) and `SigmaX`, `SigmaY` (`sqrt(emittance * beta)`), all in mm;
+`Image`, a Gaussian spot in the beam's coordinates, `ImageHeight` rows of `ImageWidth`
+pixels of `PixelSize` mm (a placeholder: 200 x 200 of 2 um; magnification and resolution
+are not modelled); `SPos`. The emittance is the ring simulator's `emittance_x` /
+`emittance_y` [m rad], calculated from the lattice after each change (about 0 vertically
+without coupling). Without beam: NaN, a dark image.
+The list: `custom_facility/soleil/cameras.py`.
+
 ## 5. Injection: from TL2 into the ring
 
 Injection twin only. As at the machine, the twin injects when told to:

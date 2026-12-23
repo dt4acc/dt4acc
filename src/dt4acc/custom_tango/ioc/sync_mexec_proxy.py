@@ -261,6 +261,23 @@ class SyncMexecProxy:
 
         return asyncio.run_coroutine_threadsafe(_inject(), self.service_loop).result(timeout=TBT_TIMEOUT_S)
 
+    # --- the stored beam's emittance (core/bl/emittance), for the pinhole cameras
+    def sync_ring_emittance(self) -> dict:
+        """{"x": ..., "y": ...} [m rad] of the ring's lattice as it is now, calculated
+        again only after a change; NaN without optics (beam loss) or for a transfer
+        line. On the service loop, as all use of the lattice."""
+        from dt4acc.core.bl.emittance import NO_EMITTANCE, LatestEmittance
+
+        async def _emittance():
+            backend = self.mexec.backend
+            if not backend.acc.is_ring:
+                return dict(NO_EMITTANCE)
+            if getattr(self, "_emittance", None) is None:
+                self._emittance = LatestEmittance(backend)
+            return self._emittance.get()
+
+        return asyncio.run_coroutine_threadsafe(_emittance(), self.service_loop).result(timeout=60)
+
     def sync_line_exit(self) -> list:
         """A transfer line: the centroid leaving it (x, px, y, py, delta, ct), the last point
         of its optics; empty without optics. On the service loop, as all use of the lattice."""

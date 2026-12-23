@@ -16,7 +16,6 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.special import erf
 
 
 @dataclass(frozen=True)
@@ -40,6 +39,10 @@ def beam_size(emittance: float, beta: float) -> float:
 def _fractions(edges: np.ndarray, centre: float, sigma: float) -> np.ndarray:
     """fraction of a Gaussian (``centre``, ``sigma`` [mm]) in each interval between ``edges``"""
     if sigma > 0.0:
+        # imported here: a Tango device server imports this module (pinhole cameras)
+        # and must not load scipy (tests/tango_tests/test_server_without_pyat.py)
+        from scipy.special import erf
+
         cdf = 0.5 * (1.0 + erf((edges - centre) / (math.sqrt(2.0) * sigma)))
     else:
         # all of it at the centre
