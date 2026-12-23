@@ -87,6 +87,10 @@ def main():
         "dt4acc.custom_facility.soleil.liasion_translator_setup:load_managers",
     )
 
+    # the ring's pinhole cameras (custom_facility/soleil/cameras)
+    from dt4acc.custom_facility.soleil.cameras import use_cameras
+
+    use_cameras()
     from dt4acc.custom_tango.ioc.devices.tango_device_setup import check_devices, register_all_devices
 
     if args.register_devices:

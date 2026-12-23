@@ -29,6 +29,7 @@ Environment variables (CLI args take precedence)
     DT4ACC_OPERATION_MODES         The operation modes file (default of --modes)
     DT4ACC_TANGO_HOST              Tango database host:port  (default: localhost:10000)
     DT4ACC_VIEW                    Design or Device view (default: design)
+    DT4ACC_PINHOLE_CAMERAS         the ring's pinhole cameras (default: custom_facility/soleil/cameras)
     DT4ACC_INTEGRATED_STRENGTH     "1" (default): the magnets publish integrated
                                    strengths (see custom_facility.model.at_integrated_strength),
                                    "0": the lattice coefficients
@@ -108,6 +109,10 @@ def main():
         "dt4acc.custom_facility.soleil.liasion_translator_setup:load_managers"
     )
     os.environ["DT4ACC_MEXEC_PORT"] = str(args.port)
+    # the ring's pinhole cameras (custom_facility/soleil/cameras)
+    from dt4acc.custom_facility.soleil.cameras import use_cameras
+
+    use_cameras()
     os.environ["DT4ACC_VIEW"] = args.view
     if args.view == "design":
         # design-view devices, their commands translated by the engine

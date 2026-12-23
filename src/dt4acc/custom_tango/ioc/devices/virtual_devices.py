@@ -36,6 +36,7 @@ from dt4acc.core.utils.logger import get_logger
 from dt4acc.custom_tango.ioc.controller_registry import get_controller
 from dt4acc.custom_tango.ioc.devices.bpm_noise import BpmNoiseSettings
 from dt4acc.custom_tango.ioc.devices.write_value_sync import sync_write_value
+from dt4acc.custom_tango.ioc.emittance import EMITTANCE_ATTRIBUTES, EmittanceFollower
 from dt4acc.custom_tango.ioc.mexec_config import SIMULATOR_DEVICE, TBT_ON_DEMAND
 from dt4acc.custom_tango.ioc.turn_by_turn import COORDINATES, MAX_TURNS, TurnByTurnFollower
 
@@ -115,13 +116,16 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
         self._rf_cavity_uuids = get_rf_cavity_uuids()
         for attr_name in ("orbit_x", "orbit_y",
                           "beta_x", "beta_y", "alpha_x", "alpha_y", "nu_x", "nu_y",
-                          "bpm_x_attr", "bpm_y_attr", "hor", "vert", "tbt_count", "shot_x", "shot_y"):
+                          "bpm_x_attr", "bpm_y_attr", "hor", "vert", "tbt_count", "shot_x", "shot_y",
+                          *EMITTANCE_ATTRIBUTES.values()):
             self.set_change_event(attr_name, True, False)
         # BPM noise settings (bpm_noise_*): kept over Init, as the turn by turn settings
         self._bpm_noise()
         if getattr(self, "_tbt", None) is None:  # one follower (and its thread), also after Init
             self._tbt = TurnByTurnFollower(proxy=_physics_engine_proxy, on_new=self._on_new_turn_by_turn,
                                            on_demand=TBT_ON_DEMAND)
+        if getattr(self, "_emittance", None) is None:  # one follower (and its thread), also after Init
+            self._emittance = EmittanceFollower(proxy=_physics_engine_proxy, on_new=self._on_new_emittance)
         self.set_state(DevState.ON)
 
     def _initial_reference_frequency(self) -> float:
@@ -346,6 +350,23 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
             self.push_change_event("xi_x", self._xi_x)
             self.push_change_event("xi_y", self._xi_y)
 
+    # The stored beam's emittance (custom_tango/ioc/emittance): for the pinhole cameras
+    @attribute(dtype=DevDouble, unit="m rad", format="%.4e", label="Emittance x",
+               description="horizontal emittance of the stored beam, from the lattice "
+                           "(radiation damping and quantum excitation); NaN without optics")
+    def emittance_x(self):
+        return self._emittance.value["x"]
+
+    @attribute(dtype=DevDouble, unit="m rad", format="%.4e", label="Emittance y",
+               description="vertical emittance of the stored beam, from the lattice "
+                           "(its coupling; about 0 without); NaN without optics")
+    def emittance_y(self):
+        return self._emittance.value["y"]
+
+    def _on_new_emittance(self, value):
+        for plane, name in EMITTANCE_ATTRIBUTES.items():
+            self.push_change_event(name, float(value[plane]))
+
     # Turn by turn data (custom_tango/ioc/turn_by_turn)
     @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, access=AttrWriteType.READ_WRITE,
                max_dim_x=len(COORDINATES), label="Turn by turn: start offset",
@@ -450,6 +471,8 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
             self._sync_tango_state()
         # tracks again only if the lattice or the settings changed
         self._tbt.request()
+        # calculated again only if the lattice changed
+        self._emittance.request()
 
     @attribute(dtype=bool, label="Devices refreshing",
                description="after Reset / Reinit: the magnet devices are still being set to the lattice's values")
