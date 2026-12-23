@@ -127,9 +127,9 @@ def main(input_yaml: str = INPUT_YAML, output_json: str = OUTPUT_JSON):
                 output.append(steerer_3rd)
 
         # --- Skew quadrupole correctors for Octupoles with TANGO_2ND/3RD ---
-        # CQLN → slow normal quadrupolar corrector → PolynomA[1] (skew quad)
-        # CQLT → slow turned quadrupolar corrector → PolynomB[1] (normal quad)
-        # Both share the same UUID as the host octupole (same AT element)
+        # CQLN → slow normal quadrupolar corrector → B2, PolynomB[1] (normal quad)
+        # CQLT → slow turned quadrupolar corrector → A2, PolynomA[1] (skew quad)
+        # Both take the bare UUID of the host octupole (same AT element), no prefix
         if cls == "Octupole":
             for tango_key in ("TANGO_2ND", "TANGO_3RD"):
                 corr_name = nomenclature.get(tango_key)
@@ -142,7 +142,7 @@ def main(input_yaml: str = INPUT_YAML, output_json: str = OUTPUT_JSON):
                     corr_type = "CQLT"
                     corr_obj = {
                         "_id": {"$oid": str(ObjectId())},
-                        "uuid": f"{uuid}",  # e.g. "CQLT:OH2_QCORROCT_2_001"
+                        "uuid": f"{uuid}",  # the host octupole's, e.g. "OH2_QCORROCT_2_001"
                         "type": "SkewQuadrupoleCorrector",
                         "corrector_type": corr_type,   # "CQLT"
                         "FamName": fam_name,      # same FamName as host octupole
@@ -156,7 +156,7 @@ def main(input_yaml: str = INPUT_YAML, output_json: str = OUTPUT_JSON):
 
                     corr_obj = {
                         "_id": {"$oid": str(ObjectId())},
-                        "uuid": f"{uuid}",  # e.g. "CQLN:OH2_QCORROCT_2_001"
+                        "uuid": f"{uuid}",  # the host octupole's, e.g. "OH2_QCORROCT_2_001"
                         "type": "QuadrupoleCorrector",
                         "corrector_type": corr_type,   # "CQLN"
                         "FamName": fam_name,      # same FamName as host octupole

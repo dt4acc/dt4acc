@@ -83,14 +83,16 @@ class YellowPages(FamilyTree):
 
     def skew_quadrupole_corrector_host_id(self, element_name: str) -> str:
         """
-        Return the host element ID for a given skew quad corrector name.
-        Returns "CQLT:<uuid>" — parsed by accelerator_simulator.get().
+        Return the host element ID for a given skew quad corrector (CQLT) name:
+        the bare UUID of its host octupole, no prefix (accelerator_simulator
+        looks it up as it is: UUID, then FamName).
         """
         return self._d["skew_quadrupole_corrector_host_ids"][element_name]
     def quadrupole_corrector_host_id(self, element_name: str) -> str:
         """
-        Return the host element ID for a given skew quad corrector name.
-        Returns "CQLN:<uuid>" — parsed by accelerator_simulator.get().
+        Return the host element ID for a given normal quad corrector (CQLN) name:
+        the bare UUID of its host octupole, no prefix (accelerator_simulator
+        looks it up as it is: UUID, then FamName).
         """
         return self._d["quadrupole_corrector_host_ids"][element_name]
 
@@ -126,10 +128,10 @@ def soleil_yellow_pages() -> YellowPages:
     ]
 
     # QuadrupoleCorrector: CQLN correctors on octupoles
-    # uuid in JSON is "CQLN:<host_uuid>" or "CQLN:<host_uuid>"
+    # uuid in JSON is the bare UUID of the host octupole (no "CQLN:" prefix)
     quadrupole_corrector_element = [e for e in elements if e["type"] == "QuadrupoleCorrector"]
     quadrupole_correctors = [e["name"] for e in quadrupole_corrector_element]
-    # Map device name → prefixed host id e.g. "CQLN:OH2_QCORROCT_2_001"
+    # Map device name → host octupole UUID e.g. "OH2_QCORROCT_2_001"
     quadrupole_corrector_host_ids = {
         e["name"]: e["uuid"]
         for e in quadrupole_corrector_element
