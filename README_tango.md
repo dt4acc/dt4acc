@@ -341,6 +341,18 @@ twin for now, with it every process would draw the same numbers (todo: a stream 
 | `DT4ACC_TANGO_SERVER_GROUPING` | `family`; `cell` for the SOLEIL twins | Devices per server process: `cell` (an arc and its straight section, `DT4ACCTwin/AN01`), `domain` (`DT4ACCTwin/AN01-AR`) or `family` (`AN01-AR/EM-COR`, the former grouping). `cell` fits SOLEIL's names only: elsewhere the part of the domain before `-` can be the whole machine. Changing it needs a new Tango database (`--force-kill-db`): a twin started with another grouping than the database's stops with an error, as one whose devices are not registered |
 | `DT4ACC_MEXEC_PORT` | `50200` (`--port`) | MexecService port. On Windows, a port Windows has reserved for Hyper-V / WSL / Docker (`netsh interface ipv4 show excludedportrange protocol=tcp`, WinError 10013) is replaced by a free one, logged by the launcher |
 | `DT4ACC_DEVICE_VIEW_READBACK`, `DT4ACC_SUPPLY_READBACK` | unset | `1`: set by a twin's run script through `single_server.enable_device_view_readback()` / `enable_supply_readback()` (TL2, MAX IV), for its server processes; not to be set by hand |
+| `DT4ACC_LAUNCHER_PID` | set by the launcher | The launcher's pid, for its child processes: a child whose launcher has already ended stops at once (Linux) |
+
+### Stopping
+
+SIGTERM or SIGINT (Ctrl+C; on Windows also CTRL_BREAK_EVENT) stops the launcher and every
+process it started, startup included. Killed hard (SIGKILL, a crash, the Task Manager or an
+IDE's stop button), the launcher cannot stop them itself: they end with it anyway, through
+`PR_SET_PDEATHSIG` on Linux and a job object on Windows
+(`custom_tango/ioc/die_with_launcher.py`). Before, they kept running, with the MexecService's
+port and the Tango devices still exported. On Linux the launcher forks its children, whatever
+Python's default: through Python 3.14's default fork server, they would have the fork server for
+parent, which outlives the launcher killed hard.
 
 ### Startup footprint
 

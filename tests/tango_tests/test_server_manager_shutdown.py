@@ -27,8 +27,9 @@ def _sleep_forever():
         time.sleep(1)
 
 
-def _ignore_sigterm_and_sleep():
+def _ignore_sigterm_and_sleep(ignoring):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    ignoring.set()
     _sleep_forever()
 
 
@@ -49,8 +50,12 @@ def test_stop_processes_terminates_children():
 
 @pytest.mark.skipif(sys.platform == "win32", reason="terminate() already kills on Windows")
 def test_stop_processes_kills_children_ignoring_sigterm():
-    stubborn = _start(_ignore_sigterm_and_sleep)
-    time.sleep(1.0)  # let it install its SIG_IGN
+    ignoring = mp.Event()
+    stubborn = mp.Process(target=_ignore_sigterm_and_sleep, args=(ignoring,), daemon=True)
+    stubborn.start()
+    # not a fixed delay: through a fork server (Python 3.14's default on Linux) the first
+    # child takes over a second to start
+    assert ignoring.wait(30)
 
     t0 = time.monotonic()
     killed = _stop_processes([stubborn], grace_s=1.0, kill_wait_s=2.0)

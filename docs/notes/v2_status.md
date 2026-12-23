@@ -78,7 +78,7 @@ after their feedback.
 | `simulator_ring:reset` / `reinit` do not refresh the model PVs | in review | dt4acc#71 `369255f` | |
 | BESSY II: steerer `<magnet>:Cm:set` raises `KeyError` (no `main_strength_rdbk`); sextupole magnets have no `main_strength` lookup entry (the S1 family and its supply S1PR were missing in the inputs) | done | dt4acc#104 `b26c9f0` | #83 (closed) |
 | unstable ring (pyAT `AtError`) not handled as failed optics | done | lib#44 `785f42d` | |
-| SOLEIL ring twin on its own: its server processes keep running when its launcher is killed hard (SIGKILL, Task Manager); a normal stop cleans up | open | the injection twin's launcher: dt4acc#136 `f11a00d`; `server_manager`: todo (`PR_SET_PDEATHSIG` in `_child`, a job object on Windows) | |
+| SOLEIL ring twin on its own: its server processes keep running when its launcher is killed hard (SIGKILL, Task Manager); a normal stop cleans up | in review | the injection twin's launcher: dt4acc#136 `f11a00d`; `server_manager`: `dev/fix/ring-launcher-killed-hard` (`PR_SET_PDEATHSIG` in `_child`, a job object on Windows) | |
 | `scripts/soleil_injection/check_twin.py` gives up at once when its first connection fails: it catches `tango.DevFailed`, pytango raises `AttributeError` | open | | |
 
 ## Log

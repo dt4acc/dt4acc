@@ -15,6 +15,7 @@ import sys
 import time
 
 from dt4acc.custom_facility.soleil_injection.utils.command_line_interface import build_args_parser, ring_env, tl_env
+from dt4acc.custom_tango.ioc.die_with_launcher import die_with_parent, kill_children_with_this_process
 from dt4acc.custom_tango.ioc.mexec_config import free_port_if_reserved
 
 
@@ -25,59 +26,18 @@ STOP_TIMEOUT_S = 20.0
 
 
 def _die_with_parent():
-    """Linux: the child gets SIGTERM when this launcher ends, also when it is killed (SIGKILL,
-    the IDE's stop button) and its own cleanup cannot run; else the twins keep their ports."""
-    import ctypes
-    ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
-
-
-#: the Windows job holding this launcher and, by inheritance, every process it starts
-_job = None
+    """Linux, in a twin's process before it runs: SIGTERM when this launcher ends, also when
+    it is killed (SIGKILL, the IDE's stop button) and its own cleanup cannot run; else the
+    twins keep their ports"""
+    die_with_parent()
 
 
 def kill_twins_with_this_launcher() -> None:
-    """Windows: this launcher in a job object that kills all its processes when the last
-    handle to it is closed, that is when this launcher ends, also when it is killed
-    (TerminateProcess, the IDE's stop button) and its own cleanup cannot run; else the
-    twins keep their ports. Linux does the same with ``_die_with_parent``. Done before
-    the twins start: their processes (physics engines, Tango servers) inherit the job.
-    A failure is reported, the twin starts anyway"""
-    global _job
-    if sys.platform != "win32" or _job is not None:
-        return
-    import ctypes
-    from ctypes import wintypes
-
-    class BasicLimits(ctypes.Structure):
-        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
-                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
-                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
-                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
-                    ("SchedulingClass", wintypes.DWORD)]
-
-    class ExtendedLimits(ctypes.Structure):
-        _fields_ = [("BasicLimitInformation", BasicLimits), ("IoInfo", ctypes.c_uint64 * 6),
-                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
-                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
-
-    job_object_extended_limit_information = 9
-    job_object_limit_kill_on_job_close = 0x2000
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-    kernel32.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
-    kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
-    job = kernel32.CreateJobObjectW(None, None)
-    limits = ExtendedLimits()
-    limits.BasicLimitInformation.LimitFlags = job_object_limit_kill_on_job_close
-    if not (job
-            and kernel32.SetInformationJobObject(job, job_object_extended_limit_information,
-                                                 ctypes.byref(limits), ctypes.sizeof(limits))
-            and kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())):
-        print(f"no job object for the twins (error {ctypes.get_last_error()}): if this launcher is "
-              "killed, its twins keep running", file=sys.stderr)
-        return
-    _job = job  # never closed: its handle closes when this launcher ends
+    """Windows: this launcher in a job object that kills all its processes when it ends,
+    also killed hard (die_with_launcher.kill_children_with_this_process). Done before the
+    twins start: their processes (physics engines, Tango servers) inherit the job. Linux
+    does the same with ``_die_with_parent``. A failure is reported, the twins start anyway"""
+    kill_children_with_this_process()
 
 
 def popen_options() -> dict:
