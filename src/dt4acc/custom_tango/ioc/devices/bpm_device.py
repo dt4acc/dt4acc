@@ -30,6 +30,11 @@ and:
 - ``Sum`` — DDC / TDP: the particles still there at this BPM, turn after
   turn (a beam loss shows); SA / FA: 1 with a closed orbit, else 0.
   Not yet scaled to a beam current.
+
+Beam loss (no closed orbit, the ring simulator in ALARM): the simulator
+publishes an orbit of NaN (``push_no_beam``); x / y and the SA / FA positions
+are then NaN and the SA / FA sums 0, until an orbit is found again (Reset,
+Reinit). An orbit too short for this BPM's index counts as no beam too.
 - ``DDBufferSize`` — turns; the twin tracks one beam for all BPMs, so a
   write sets it for all of them (ring simulator's tbt_n_turns)
 
@@ -211,12 +216,11 @@ class BPMDevice(Device):
                 return
             logger.debug("BPMDevice %s: orbit_x event len=%d index=%d",
                          self.get_name(), len(arr), self.orbit_index)
-            if self.orbit_index < len(arr):
-                self._x = float(arr[self.orbit_index])
-                self._sa_x = float(self._noise.sa.apply(self._x)) * M2MM
-            else:
-                logger.info("BPMDevice %s: orbit_index=%d >= orbit_x len=%d",
-                               self.get_name(), self.orbit_index, len(arr))
+            if self.orbit_index >= len(arr):
+                logger.debug("BPMDevice %s: orbit_index=%d >= orbit_x len=%d: no beam",
+                             self.get_name(), self.orbit_index, len(arr))
+            self._x = self._position_in(arr)
+            self._sa_x = float(self._noise.sa.apply(self._x)) * M2MM
         except Exception as exc:
             logger.info("BPMDevice %s: _on_orbit_x failed: %s", self.get_name(), exc)
 
@@ -227,11 +231,18 @@ class BPMDevice(Device):
             return
         try:
             arr = event.attr_value.value
-            if arr is not None and self.orbit_index < len(arr):
-                self._y = float(arr[self.orbit_index])
+            if arr is not None:
+                self._y = self._position_in(arr)
                 self._sa_y = float(self._noise.sa.apply(self._y)) * M2MM
         except Exception as exc:
             logger.info("BPMDevice %s: _on_orbit_y failed: %s", self.get_name(), exc)
+
+    def _position_in(self, arr) -> float:
+        """this BPM's position in the simulator's orbit [m]; NaN (no beam) when the
+        orbit does not reach this BPM's index (an orbit not calculated yet or lost)"""
+        if self.orbit_index < len(arr):
+            return float(arr[self.orbit_index])
+        return float("nan")
 
     def delete_device(self):
         for proxy, ids in ((getattr(self, "_ringsim", None), getattr(self, "_event_ids", [])),

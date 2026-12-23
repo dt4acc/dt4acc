@@ -120,6 +120,14 @@ def _is_on(device) -> bool:
     return tango.DeviceProxy(device).state() == tango.DevState.ON
 
 
+def _state(device) -> str:
+    return str(tango.DeviceProxy(device).state())
+
+
+def _command(device, command):
+    tango.DeviceProxy(device).command_inout(command)
+
+
 def _device_class(device) -> str:
     return tango.Database().get_device_info(device).class_name
 
@@ -287,3 +295,27 @@ def test_a_steerer_moves_the_beam_at_the_bpm(twin, steerer, position):
     finally:
         twin(_write, steerer, "magnetic_strength", 0.0)
     wait_for(lambda: abs(reading()) < 1e-6, 20, "orbit back")
+
+
+def test_beam_loss_nan_at_the_bpm(twin):
+    """a quadrupole far too strong: no closed orbit, the simulator in ALARM; the BPM
+    reads NaN positions and a sum of 0, not the last orbit. Back with Reset"""
+    def no_beam() -> bool:
+        return (twin(_read, BPM, "SumSA") == 0.0
+                and all(np.isnan(twin(_read, BPM, name)) for name in ("XPosSA", "YPosSA", "XPosFA", "YPosFA")))
+
+    def beam() -> bool:
+        return (twin(_state, RING_SIM) == "ON" and twin(_read, BPM, "SumSA") == 1.0
+                and np.isfinite(twin(_read, BPM, "XPosSA")))
+
+    wait_for(beam, 20, "beam at the BPM")
+    nominal = twin(_read, QUADRUPOLE, "magnetic_strength")
+    twin(_write, QUADRUPOLE, "magnetic_strength", 100 * nominal)
+    try:
+        wait_for(lambda: twin(_state, RING_SIM) == "ALARM", 20, "beam lost")
+        wait_for(no_beam, 20, "no beam at the BPM")
+        assert np.all(np.isnan(twin(_read, RING_SIM, "bpm_x_attr")))
+    finally:
+        twin(_write, QUADRUPOLE, "magnetic_strength", nominal)
+        twin(_command, RING_SIM, "Reset")
+    wait_for(beam, 60, "beam back at the BPM after Reset")

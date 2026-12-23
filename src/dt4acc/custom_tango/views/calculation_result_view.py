@@ -41,27 +41,29 @@ from dt4acc.core.utils.logger import get_logger
 logger = get_logger()
 
 
-def to_float_list(x) -> list[float]:
+def to_float_list(x, sanitize: bool = True) -> list[float]:
     """
     Convert anything array-like to a 1D Python list of Python floats.
-    Also sanitizes NaN/inf to 0.0.
+    ``sanitize``: NaN/inf become 0.0; without, they stay (the orbit: NaN is
+    no beam there, the BPMs show it).
     """
     arr = np.asarray(x, dtype=np.float64).ravel()
-    arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+    if sanitize:
+        arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
     return [float(v) for v in arr]
 
 
 async def update_orbit_dev(dev_name: str, orbit_result) -> None:
     """
-    Push orbit x/y arrays to TwissOrbitDevice via commands.
+    Push orbit x/y arrays to TwissOrbitDevice via commands, NaN kept.
 
     orbit_result must have:
         .x      : array-like of float
         .y      : array-like of float
     """
     device = DeviceProxy(dev_name)
-    x_payload = to_float_list(orbit_result.x)
-    y_payload = to_float_list(orbit_result.y)
+    x_payload = to_float_list(orbit_result.x, sanitize=False)
+    y_payload = to_float_list(orbit_result.y, sanitize=False)
 
     loop = asyncio.get_running_loop()
     try:
@@ -90,11 +92,13 @@ async def update_bpms_dev(dev_name: str, orbit_result) -> None:
         .x      : array-like of float
         .y      : array-like of float
 
-    BPM elements are identified by name starting with 'BPM' (case-insensitive).
+    BPM elements are identified by name starting with 'BPM' or 'FBPM'
+    (case-insensitive). Pushed by commands, NaN kept (a written attribute
+    would refuse it).
     """
     names = list(orbit_result.names)
-    x = to_float_list(orbit_result.x)
-    y = to_float_list(orbit_result.y)
+    x = to_float_list(orbit_result.x, sanitize=False)
+    y = to_float_list(orbit_result.y, sanitize=False)
 
     bpm_mask = [n.upper().startswith("BPM") or n.upper().startswith("FBPM")
                 for n in names]
@@ -110,13 +114,13 @@ async def update_bpms_dev(dev_name: str, orbit_result) -> None:
     loop = asyncio.get_running_loop()
 
     await loop.run_in_executor(
-        None, lambda: device.write_attribute("bpm_names_attr", bpm_names)
+        None, lambda: device.command_inout("push_bpm_names", bpm_names)
     )
     await loop.run_in_executor(
-        None, lambda: device.write_attribute("bpm_x_attr", bpm_x)
+        None, lambda: device.command_inout("push_bpm_x", bpm_x)
     )
     await loop.run_in_executor(
-        None, lambda: device.write_attribute("bpm_y_attr", bpm_y)
+        None, lambda: device.command_inout("push_bpm_y", bpm_y)
     )
 
 
@@ -242,31 +246,29 @@ class CalculationResultView:
 
     async def push_invalid(self) -> None:
         """
-        Push sentinel values to all virtual devices to signal beam loss.
+        Signal beam loss (the optics calculation failed) to the simulator device.
 
-        Uses zeros/empty arrays instead of NaN because:
+        - Orbit: ``push_no_beam``: orbit_x / orbit_y and bpm_x_attr / bpm_y_attr
+          become NaN, their lengths kept. The BPM devices follow orbit_x /
+          orbit_y by change events: NaN positions, a sum of 0. Commands and
+          events take NaN; only a written attribute refuses it.
+        - Twiss: a single-element zero array (clients may detect the length
+          change, e.g. 4238 elements → 1). Tune and chromaticity: zeros.
 
-        - Tango READ_WRITE attributes reject NaN (API_WAttrOutsideLimit)
-        - TwissOrbitDevice is in the same process — DeviceProxy causes
-          thread lock conflict (serialization monitor). TwissOrbitDevice
-          has push_change_event which works in-process via the event system.
-
-        For TwissOrbitDevice we push a single-element zero array so clients
-        can detect the length change (4238 elements → 1) as a beam-loss signal.
-        BPM and Tune get zeros.
+        The simulator device may be busy in another thread of this process
+        (serialization monitor): short timeout, best effort, errors swallowed.
         """
         loop = asyncio.get_running_loop()
         zero_arr = [0.0]
 
-        # TwissOrbitDevice — push via commands (same process, different thread,
-        # but command_inout can deadlock). Use a short timeout and swallow errors.
-        # Note: push_orbit_x/y are included here — individual BPMDevices subscribe
-        # to orbit_x/y change events and will receive zeros automatically.
         try:
             dev = DeviceProxy(self._twiss_orbit_dev())
             dev.set_timeout_millis(500)
-            for cmd in ("push_orbit_x", "push_orbit_y",
-                        "push_beta_x",  "push_beta_y",
+            try:
+                await loop.run_in_executor(None, lambda: dev.command_inout("push_no_beam"))
+            except Exception as exc:
+                logger.warning("push_invalid: push_no_beam failed, the BPMs keep the last orbit: %s", exc)
+            for cmd in ("push_beta_x",  "push_beta_y",
                         "push_alpha_x", "push_alpha_y",
                         "push_nu_x",    "push_nu_y"):
                 try:

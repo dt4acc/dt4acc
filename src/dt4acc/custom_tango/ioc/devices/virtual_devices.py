@@ -200,31 +200,31 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
     @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_ELEMS)
     def nu_y(self): return self._nu_y
 
-    # BPM
-    @attribute(dtype=DevString, dformat=AttrDataFormat.SPECTRUM,
-               access=AttrWriteType.READ_WRITE, max_dim_x=MAX_BPMS)
+    # BPM: the closed orbit at the BPMs, read only; filled by push_bpm_* (a
+    # command takes NaN, a written attribute does not), NaN without beam
+    @attribute(dtype=DevString, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_BPMS)
     def bpm_names_attr(self): return self._bpm_names
 
-    @bpm_names_attr.write
-    def bpm_names_attr(self, values):
-        self._bpm_names = [] if values is None else [str(v) for v in values]
-
-    @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM,
-               access=AttrWriteType.READ_WRITE, max_dim_x=MAX_BPMS)
+    @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_BPMS, unit="m",
+               description="closed orbit at the BPMs (bpm_names_attr); NaN without beam")
     def bpm_x_attr(self): return self._bpm_x
 
-    @bpm_x_attr.write
-    def bpm_x_attr(self, values):
-        self._bpm_x = np.asarray(values, dtype=np.float64)
-        self.push_change_event("bpm_x_attr", self._bpm_x)
-
-    @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM,
-               access=AttrWriteType.READ_WRITE, max_dim_x=MAX_BPMS)
+    @attribute(dtype=DevDouble, dformat=AttrDataFormat.SPECTRUM, max_dim_x=MAX_BPMS, unit="m",
+               description="closed orbit at the BPMs (bpm_names_attr); NaN without beam")
     def bpm_y_attr(self): return self._bpm_y
 
-    @bpm_y_attr.write
-    def bpm_y_attr(self, values):
-        self._bpm_y = np.asarray(values, dtype=np.float64)
+    @command(dtype_in=(str,))
+    def push_bpm_names(self, values):
+        self._bpm_names = [] if values is None else [str(v) for v in values]
+
+    @command(dtype_in=(float,))
+    def push_bpm_x(self, values):
+        self._bpm_x = np.asarray(values, dtype=np.float64).ravel()
+        self.push_change_event("bpm_x_attr", self._bpm_x)
+
+    @command(dtype_in=(float,))
+    def push_bpm_y(self, values):
+        self._bpm_y = np.asarray(values, dtype=np.float64).ravel()
         self.push_change_event("bpm_y_attr", self._bpm_y)
 
     # Tune — READ ONLY. Tunes are computed by AT, not settable directly.
@@ -275,21 +275,38 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
             )
 
     # Orbit push commands
-    @command(dtype_in=(float,))
-    def push_orbit_x(self, values):
+    def _set_orbit_x(self, arr: np.ndarray) -> None:
         global _orbit_x_cache
-        arr = np.asarray(values, dtype=np.float64).ravel()
         self._orbit_x = arr
         _orbit_x_cache = arr
         self.push_change_event("orbit_x", arr)
 
-    @command(dtype_in=(float,))
-    def push_orbit_y(self, values):
+    def _set_orbit_y(self, arr: np.ndarray) -> None:
         global _orbit_y_cache
-        arr = np.asarray(values, dtype=np.float64).ravel()
         self._orbit_y = arr
         _orbit_y_cache = arr
         self.push_change_event("orbit_y", arr)
+
+    @command(dtype_in=(float,))
+    def push_orbit_x(self, values):
+        self._set_orbit_x(np.asarray(values, dtype=np.float64).ravel())
+
+    @command(dtype_in=(float,))
+    def push_orbit_y(self, values):
+        self._set_orbit_y(np.asarray(values, dtype=np.float64).ravel())
+
+    @command
+    def push_no_beam(self):
+        """No closed orbit (beam loss, the optics calculation failed): orbit_x / orbit_y
+        and bpm_x_attr / bpm_y_attr become NaN, their lengths kept; the BPM devices
+        then read NaN positions and a sum of 0. The next orbit replaces them"""
+        def no_beam(arr: np.ndarray) -> np.ndarray:
+            return np.full(len(arr), math.nan)
+
+        self._set_orbit_x(no_beam(self._orbit_x))
+        self._set_orbit_y(no_beam(self._orbit_y))
+        self.push_bpm_x(no_beam(self._bpm_x))
+        self.push_bpm_y(no_beam(self._bpm_y))
 
     # Twiss push commands
     @command(dtype_in=(float,))
@@ -417,17 +434,29 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
         self.push_change_event("tbt_count", self._tbt.count)
 
     def _sync_tango_state(self):
-        """Map backend calculation state to Tango device state (color in Jive)."""
+        """Map backend calculation state to Tango device state (color in Jive).
+        A beam loss: the orbit is no beam (:meth:`_ensure_no_beam`)."""
         backend_state = get_controller().get_backend_state()
         if backend_state == CalculationStates.error:
             self.set_state(DevState.ALARM)
             self.set_status("Beam loss: optics calculation failed. Call Reset or Reinit.")
+            self._ensure_no_beam()
         elif backend_state == CalculationStates.acknowledged:
             self.set_state(DevState.ALARM)
             self.set_status("Beam loss acknowledged. Call Reset or Reinit.")
+            self._ensure_no_beam()
         else:
             self.set_state(DevState.ON)
             self.set_status("Running")
+
+    def _ensure_no_beam(self):
+        """In the simulator's own process, on each heartbeat while the beam is lost:
+        push_invalid's push_no_beam comes from another server process and can be
+        lost (the full SOLEIL II twin: 2 beam losses of 3 kept the last orbit).
+        Pushed once: nothing to do while the orbit is NaN already."""
+        if np.isnan(self._orbit_x).all() and np.isnan(self._orbit_y).all():
+            return
+        self.push_no_beam()
 
     # Reset
     @command

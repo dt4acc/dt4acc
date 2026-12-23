@@ -266,8 +266,11 @@ detail: [`../soleil_injection/README.md`](../soleil_injection/README.md).
 ## 6. Beam loss: Reset and Reinit
 
 When the ring's optics cannot be computed (no closed orbit, e.g. a too large steerer kick),
-its simulator goes to **ALARM**, status `Beam loss: optics calculation failed`, and the
-orbit and optics read NaN. TL2's simulator does the same if its optics fail.
+its simulator goes to **ALARM**, status `Beam loss: optics calculation failed`. The orbit
+(`orbit_x` / `orbit_y`, `bpm_x_attr` / `bpm_y_attr`) reads NaN, its length kept, and every
+BPM device reads NaN positions (`XPosSA`, `YPosSA`, FA too) and `SumSA` / `SumFA` 0 until the
+orbit is back; the optics (`beta_x`, ...) read a single 0, the tunes 0. TL2's simulator does
+the same if its optics fail.
 
 | command on the simulator | what |
 |---|---|
