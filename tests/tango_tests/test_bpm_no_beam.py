@@ -109,6 +109,17 @@ def ring_and_bpm(tmp_path_factory):
     environment = {"DT4ACC_ACCELERATOR_SETUP_FILE": str(catalogue), "DT4ACC_SIM_DEVICE": ring_sim_name}
     saved = {name: os.environ.get(name) for name in environment}
     os.environ.update(environment)
+    # the catalogue and the simulator's name are read when their modules are imported (already
+    # done here): a server process forked from this one (Linux) keeps them, a spawned one
+    # (Windows) reads the environment again
+    from dt4acc.config.data import querries
+    from dt4acc.custom_tango.ioc import mexec_config
+    names = pytest.MonkeyPatch()
+    names.setattr(querries, "_DATA_FILE", catalogue)
+    names.setattr(querries, "_DATA", None)
+    for module, constant in ((mexec_config, "SIMULATOR_DEVICE"), (virtual_devices, "RING_SIM_DEV"),
+                             (bpm_device, "RING_SIM_DEV"), (calculation_result_view, "SIMULATOR_DEVICE")):
+        names.setattr(module, constant, ring_sim_name)
     devices_info = [
         {"class": virtual_devices.RingSimulatorDevice, "devices": [{"name": "test/ringsim/no-beam"}]},
         {"class": bpm_device.BPMDevice,
@@ -121,6 +132,7 @@ def ring_and_bpm(tmp_path_factory):
             bpm.ping()  # its always_executed_hook subscribes to the orbit
             yield tango.DeviceProxy(ring_sim_name), bpm
     finally:
+        names.undo()
         for name, value in saved.items():
             if value is None:
                 os.environ.pop(name, None)
