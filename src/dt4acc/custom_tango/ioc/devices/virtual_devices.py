@@ -434,17 +434,29 @@ class RingSimulatorDevice(BpmNoiseSettings, AsyncMixin):
         self.push_change_event("tbt_count", self._tbt.count)
 
     def _sync_tango_state(self):
-        """Map backend calculation state to Tango device state (color in Jive)."""
+        """Map backend calculation state to Tango device state (color in Jive).
+        A beam loss: the orbit is no beam (:meth:`_ensure_no_beam`)."""
         backend_state = get_controller().get_backend_state()
         if backend_state == CalculationStates.error:
             self.set_state(DevState.ALARM)
             self.set_status("Beam loss: optics calculation failed. Call Reset or Reinit.")
+            self._ensure_no_beam()
         elif backend_state == CalculationStates.acknowledged:
             self.set_state(DevState.ALARM)
             self.set_status("Beam loss acknowledged. Call Reset or Reinit.")
+            self._ensure_no_beam()
         else:
             self.set_state(DevState.ON)
             self.set_status("Running")
+
+    def _ensure_no_beam(self):
+        """In the simulator's own process, on each heartbeat while the beam is lost:
+        push_invalid's push_no_beam comes from another server process and can be
+        lost (the full SOLEIL II twin: 2 beam losses of 3 kept the last orbit).
+        Pushed once: nothing to do while the orbit is NaN already."""
+        if np.isnan(self._orbit_x).all() and np.isnan(self._orbit_y).all():
+            return
+        self.push_no_beam()
 
     # Reset
     @command

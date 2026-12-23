@@ -193,3 +193,37 @@ def test_bpm_spectra_are_read_only(ring_and_bpm):
     ring_sim, _ = ring_and_bpm
     for name in ("bpm_names_attr", "bpm_x_attr", "bpm_y_attr"):
         assert ring_sim.get_attribute_config(name).writable == tango.AttrWriteType.READ, name
+
+
+# --- the simulator itself, on its heartbeat while the beam is lost
+class SimulatorStandIn:
+    """what RingSimulatorDevice._ensure_no_beam uses of the device"""
+
+    def __init__(self, orbit):
+        self._orbit_x = np.array(orbit, dtype=float)
+        self._orbit_y = -self._orbit_x
+        self.pushed = 0
+
+    def push_no_beam(self):
+        self.pushed += 1
+        self._orbit_x = np.full(len(self._orbit_x), math.nan)
+        self._orbit_y = np.full(len(self._orbit_y), math.nan)
+
+
+def test_heartbeat_publishes_no_beam_once():
+    """push_invalid's push_no_beam was lost: the simulator's heartbeat pushes it, once"""
+    from dt4acc.custom_tango.ioc.devices.virtual_devices import RingSimulatorDevice
+
+    sim = SimulatorStandIn(ORBIT_X)
+    for _ in range(3):
+        RingSimulatorDevice._ensure_no_beam(sim)
+    assert sim.pushed == 1
+    assert np.isnan(sim._orbit_x).all() and len(sim._orbit_x) == N_ELEMENTS
+
+
+def test_heartbeat_nothing_to_push_without_an_orbit():
+    from dt4acc.custom_tango.ioc.devices.virtual_devices import RingSimulatorDevice
+
+    sim = SimulatorStandIn([])
+    RingSimulatorDevice._ensure_no_beam(sim)
+    assert sim.pushed == 0
